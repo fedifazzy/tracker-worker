@@ -28,13 +28,17 @@ env:
   # Qt's own build, as qBittorrent's CI uses. Homebrew's would bring ICU, glib
   # and a dozen more libraries into the app.
   QT_VERSION: '6.12.1'
+  # The oldest macOS the app runs on.
+  MACOS_MIN: '14.0'
 
 jobs:
   # One job: Macs on Apple Silicon are scarce on GitHub's side, and every job
   # waits for one of its own. qBittorrent comes from the cache in seconds.
   app:
     name: FediTracker.app
-    runs-on: macos-15
+    # Sonoma: what is built here, Homebrew's OpenSSL included, runs on that
+    # macOS and later. A build on Sequoia would not start on Sonoma.
+    runs-on: macos-14
     timeout-minutes: 120
     permissions:
       contents: write
@@ -47,7 +51,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: qbittorrent-nox.tar
-          key: qbittorrent-nox-${{ env.QBT_VERSION }}-libtorrent-${{ env.LIBTORRENT_VERSION }}-qt-${{ env.QT_VERSION }}-boost-${{ env.BOOST_VERSION }}-1
+          key: qbittorrent-nox-${{ env.QBT_VERSION }}-libtorrent-${{ env.LIBTORRENT_VERSION }}-qt-${{ env.QT_VERSION }}-boost-${{ env.BOOST_VERSION }}-macos${{ env.MACOS_MIN }}-2
 
       - name: Install tools
         if: steps.cache.outputs.cache-hit != 'true'
@@ -90,6 +94,7 @@ jobs:
             -DBOOST_ROOT="$RUNNER_TEMP/boost/lib/cmake" \
             -DOPENSSL_ROOT_DIR="$(brew --prefix openssl@3)" \
             -Ddeprecated-functions=OFF \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET="$MACOS_MIN" \
             -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/prefix"
           cmake --build build
           cmake --install build
@@ -105,6 +110,7 @@ jobs:
             -DCMAKE_BUILD_TYPE=Release \
             -DBOOST_ROOT="$RUNNER_TEMP/boost/lib/cmake" \
             -DCMAKE_PREFIX_PATH="$RUNNER_TEMP/prefix;$(brew --prefix openssl@3);$QT_ROOT_DIR" \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET="$MACOS_MIN" \
             -DGUI=OFF
           cmake --build build
           cd build
@@ -116,6 +122,12 @@ jobs:
           qbittorrent-nox.app/Contents/MacOS/qbittorrent-nox -v
           otool -L qbittorrent-nox.app/Contents/MacOS/qbittorrent-nox
           du -sh qbittorrent-nox.app
+          # The oldest macOS each piece will start on; none may be newer than MACOS_MIN.
+          minos=$(for f in qbittorrent-nox.app/Contents/MacOS/qbittorrent-nox qbittorrent-nox.app/Contents/Frameworks/*.dylib \
+                    qbittorrent-nox.app/Contents/Frameworks/QtCore.framework/QtCore; do
+                    printf '%s %s; ' "$(basename "$f")" "$(vtool -show-build "$f" | awk '/minos/ {print $2; exit}')"
+                  done)
+          echo "::notice title=Oldest macOS::$minos"
           tar -cf "$GITHUB_WORKSPACE/qbittorrent-nox.tar" qbittorrent-nox.app
 
 
