@@ -18,8 +18,12 @@ if [ "$(uname -m)" != arm64 ]; then
   echo "Пока есть сборка только для маков на Apple Silicon (M1 и новее)."
   exit 1
 fi
-if [ "$(sw_vers -productVersion | cut -d. -f1)" -lt 14 ]; then
-  echo "Нужна macOS 14 (Sonoma) или новее, а здесь $(sw_vers -productVersion)."
+# Qt inside qBittorrent starts on 14.4 and later.
+version=$(sw_vers -productVersion)
+major=$(echo "$version" | cut -d. -f1)
+minor=$(echo "$version" | cut -d. -f2)
+if [ "$major" -lt 14 ] || { [ "$major" -eq 14 ] && [ "${minor:-0}" -lt 4 ]; }; then
+  echo "Нужна macOS 14.4 или новее, а здесь $version. Обновить её можно в Системных настройках."
   exit 1
 fi
 

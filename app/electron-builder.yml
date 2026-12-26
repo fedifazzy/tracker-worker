@@ -23,8 +23,9 @@ mac:
     - target: zip
       arch: arm64
   category: public.app-category.utilities
-  # qBittorrent inside is built for macOS 14 and later (MACOS_MIN in the workflow).
-  minimumSystemVersion: '14.0'
+  # Qt 6.12's frameworks inside qBittorrent start on macOS 14.4 and later; the
+  # rest is built for 14.0 (MACOS_MIN in the workflow).
+  minimumSystemVersion: '14.4'
   icon: assets/icon.png
   # electron-builder does not sign: after-pack.js gives the whole app a free,
   # ad-hoc signature itself, once qBittorrent is inside. That is enough for
