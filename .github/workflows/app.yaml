@@ -1,0 +1,182 @@
+name: macOS app
+
+# FediTracker.app: qBittorrent without a window, built the way its authors
+# build it for macOS (.github/workflows/ci_macos.yaml in their repository),
+# and the Electron app around it. A tag app-v* publishes the result as a
+# release, which is what app/install.sh downloads.
+on:
+  push:
+    branches: [macos-app]
+    tags: ['app-v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  QBT_VERSION: '5.3.2'
+  # qBittorrent 5.3.2 supports libtorrent 2.0.x only, so not Homebrew's 2.1.
+  LIBTORRENT_VERSION: '2.0.16'
+  BOOST_VERSION: '1.91.0'
+  BOOST_SHA256: '5734305f40a76c30f951c9abd409a45a2a19fb546efe4162119250bbe4d3a463'
+  # Qt's own build, as qBittorrent's CI uses. Homebrew's would bring ICU, glib
+  # and a dozen more libraries into the app.
+  QT_VERSION: '6.12.1'
+
+jobs:
+  qbittorrent:
+    name: qbittorrent-nox
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - name: Restore an earlier build
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: qbittorrent-nox.tar
+          key: qbittorrent-nox-${{ env.QBT_VERSION }}-libtorrent-${{ env.LIBTORRENT_VERSION }}-qt-${{ env.QT_VERSION }}-boost-${{ env.BOOST_VERSION }}-1
+
+      - name: Install tools
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: brew install ninja openssl@3
+
+      - name: Boost headers
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          name="boost_${BOOST_VERSION//./_}"
+          curl -fL -o boost.tar.gz "https://archives.boost.io/release/$BOOST_VERSION/source/$name.tar.gz" \
+            || curl -fL -o boost.tar.gz "https://sourceforge.net/projects/boost/files/boost/$BOOST_VERSION/$name.tar.gz"
+          echo "$BOOST_SHA256  boost.tar.gz" | shasum -a 256 -c -
+          tar -xf boost.tar.gz -C "$RUNNER_TEMP"
+          mv "$RUNNER_TEMP/$name" "$RUNNER_TEMP/boost"
+          cd "$RUNNER_TEMP/boost"
+          ./bootstrap.sh
+          ./b2 stage --stagedir=./ --with-headers
+
+      - name: Qt
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          archives: qtbase qtdeclarative qtsvg qttools
+          modules: qtimageformats
+          cache: true
+
+      - name: libtorrent
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          git clone --branch "v$LIBTORRENT_VERSION" --depth 1 --recurse-submodules \
+            https://github.com/arvidn/libtorrent.git "$RUNNER_TEMP/libtorrent"
+          cd "$RUNNER_TEMP/libtorrent"
+          cmake -B build -G Ninja \
+            -DBUILD_SHARED_LIBS=OFF \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_CXX_STANDARD=20 \
+            -DBOOST_ROOT="$RUNNER_TEMP/boost/lib/cmake" \
+            -DOPENSSL_ROOT_DIR="$(brew --prefix openssl@3)" \
+            -Ddeprecated-functions=OFF \
+            -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/prefix"
+          cmake --build build
+          cmake --install build
+
+      - name: qBittorrent
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          curl -fL -o qbt.tar.gz "https://github.com/qbittorrent/qBittorrent/archive/refs/tags/release-$QBT_VERSION.tar.gz"
+          tar -xf qbt.tar.gz -C "$RUNNER_TEMP"
+          cd "$RUNNER_TEMP/qBittorrent-release-$QBT_VERSION"
+          cmake -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DBOOST_ROOT="$RUNNER_TEMP/boost/lib/cmake" \
+            -DCMAKE_PREFIX_PATH="$RUNNER_TEMP/prefix;$(brew --prefix openssl@3);$QT_ROOT_DIR" \
+            -DGUI=OFF
+          cmake --build build
+          cd build
+          # Qt's frameworks, its plugins and OpenSSL go inside the bundle.
+          macdeployqt qbittorrent-nox.app
+          xattr -cr qbittorrent-nox.app
+          codesign --force --deep --sign - qbittorrent-nox.app
+          codesign --verify --deep --strict --verbose=2 qbittorrent-nox.app
+          qbittorrent-nox.app/Contents/MacOS/qbittorrent-nox -v
+          otool -L qbittorrent-nox.app/Contents/MacOS/qbittorrent-nox
+          du -sh qbittorrent-nox.app
+          tar -cf "$GITHUB_WORKSPACE/qbittorrent-nox.tar" qbittorrent-nox.app
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: qbittorrent-nox
+          path: qbittorrent-nox.tar
+
+  app:
+    name: FediTracker.app
+    needs: qbittorrent
+    runs-on: macos-15
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: qbittorrent-nox
+          path: app
+
+      - name: Unpack qBittorrent
+        run: |
+          mkdir -p resources
+          tar -xf qbittorrent-nox.tar -C resources
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - run: npm ci
+      - run: npm test
+      - run: npm run typecheck
+      - run: npm run dist
+
+      # Unpacked the way install.sh does it, and started on a real Mac: the
+      # app has to start its qBittorrent and get an answer from it.
+      - name: Try the packed app
+        run: |
+          try="$RUNNER_TEMP/try"
+          rm -rf "$try" && mkdir "$try"
+          ditto -x -k release/FediTracker-arm64.zip "$try"
+          codesign --verify --deep --strict "$try/FediTracker.app"
+          "$try/FediTracker.app/Contents/MacOS/FediTracker" --smoke-test
+          {
+            echo '### Sizes'
+            echo '```'
+            du -sh "$try/FediTracker.app" "$try/FediTracker.app/Contents/Resources/qbittorrent-nox.app" release/FediTracker-arm64.zip
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FediTracker-arm64
+          path: app/release/FediTracker-arm64.zip
+
+      # qBittorrent is GPL, so its source goes out with every release.
+      - name: Publish the release
+        if: startsWith(github.ref, 'refs/tags/app-v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          curl -fL -o "qBittorrent-$QBT_VERSION-source.tar.gz" \
+            "https://github.com/qbittorrent/qBittorrent/archive/refs/tags/release-$QBT_VERSION.tar.gz"
+          cat > notes.md <<NOTES
+          Ставится одной строкой в Терминале:
+
+              curl -fsSL https://raw.githubusercontent.com/fedifazzy/tracker-worker/main/app/install.sh | sh
+
+          Для маков на Apple Silicon. Внутри qBittorrent $QBT_VERSION (GPL-2.0-or-later, исходники приложены),
+          libtorrent $LIBTORRENT_VERSION и Qt $QT_VERSION (LGPL-3.0, https://download.qt.io/archive/qt/).
+          NOTES
+          gh release create "$GITHUB_REF_NAME" release/FediTracker-arm64.zip "qBittorrent-$QBT_VERSION-source.tar.gz" \
+            --title "FediTracker ${GITHUB_REF_NAME#app-v} для macOS" --notes-file notes.md

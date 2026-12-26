@@ -1,0 +1,33 @@
+appId: download.fedifazzy.feditracker
+productName: FediTracker
+artifactName: FediTracker-${arch}.${ext}
+directories:
+  output: release
+files:
+  - dist/**/*
+  - package.json
+# Outside the asar archive, so that macOS finds the @2x menu bar icon next to
+# the plain one.
+extraResources:
+  - from: assets
+    to: assets
+    filter:
+      - trayTemplate*.png
+# qbittorrent-nox.app goes in by afterPack rather than extraResources: it is
+# copied with ditto, which keeps the symlinks inside Qt's frameworks, and the
+# app is signed there too, with everything in it.
+afterPack: scripts/after-pack.js
+mac:
+  target:
+    - target: zip
+      arch: arm64
+  category: public.app-category.utilities
+  icon: assets/icon.png
+  # electron-builder does not sign: after-pack.js gives the whole app a free,
+  # ad-hoc signature itself, once qBittorrent is inside. That is enough for
+  # macOS to run an app that was not downloaded through a browser.
+  identity: null
+  hardenedRuntime: false
+  extendInfo:
+    # A menu bar app: no Dock icon.
+    LSUIElement: true

@@ -8,5 +8,7 @@ export default defineConfig({
     env: {
       TRACKER_API_URL: 'http://127.0.0.1:1/test',
     },
+    // The macOS app has its own packages and its own tests.
+    exclude: ['**/node_modules/**', 'app/**'],
   },
 })

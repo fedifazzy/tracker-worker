@@ -1,0 +1,24 @@
+{
+  "name": "feditracker",
+  "productName": "FediTracker",
+  "version": "0.0.1",
+  "description": "FediTracker worker for macOS: downloads what you pick in the Telegram bot",
+  "author": "fedifazzy",
+  "license": "ISC",
+  "private": true,
+  "main": "dist/main.js",
+  "scripts": {
+    "build": "node build.mjs",
+    "typecheck": "tsc -p . --noEmit",
+    "test": "vitest run",
+    "dist": "npm run build && electron-builder --mac zip --arm64 --publish never"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0",
+    "esbuild": "0.28.2",
+    "typescript": "^5.9.3",
+    "vitest": "^3.2.4"
+  }
+}
