@@ -18,6 +18,10 @@ if [ "$(uname -m)" != arm64 ]; then
   echo "Пока есть сборка только для маков на Apple Silicon (M1 и новее)."
   exit 1
 fi
+if [ "$(sw_vers -productVersion | cut -d. -f1)" -lt 14 ]; then
+  echo "Нужна macOS 14 (Sonoma) или новее, а здесь $(sw_vers -productVersion)."
+  exit 1
+fi
 
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT

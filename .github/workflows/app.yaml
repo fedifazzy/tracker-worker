@@ -30,15 +30,19 @@ env:
   QT_VERSION: '6.12.1'
   # The oldest macOS the app runs on.
   MACOS_MIN: '14.0'
+  # Into qBittorrent statically: Homebrew's runs only on the macOS it was built for.
+  OPENSSL_VERSION: '3.5.10'
+  OPENSSL_SHA256: '809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03'
 
 jobs:
   # One job: Macs on Apple Silicon are scarce on GitHub's side, and every job
   # waits for one of its own. qBittorrent comes from the cache in seconds.
   app:
     name: FediTracker.app
-    # Sonoma: what is built here, Homebrew's OpenSSL included, runs on that
-    # macOS and later. A build on Sequoia would not start on Sonoma.
-    runs-on: macos-14
+    # Sequoia, the oldest macOS GitHub still has. What is built here says
+    # MACOS_MIN as the oldest macOS it runs on, OpenSSL included, which is why
+    # OpenSSL is built here rather than taken from Homebrew.
+    runs-on: macos-15
     timeout-minutes: 120
     permissions:
       contents: write
@@ -51,11 +55,25 @@ jobs:
         uses: actions/cache@v6
         with:
           path: qbittorrent-nox.tar
-          key: qbittorrent-nox-${{ env.QBT_VERSION }}-libtorrent-${{ env.LIBTORRENT_VERSION }}-qt-${{ env.QT_VERSION }}-boost-${{ env.BOOST_VERSION }}-macos${{ env.MACOS_MIN }}-2
+          key: qbittorrent-nox-${{ env.QBT_VERSION }}-libtorrent-${{ env.LIBTORRENT_VERSION }}-qt-${{ env.QT_VERSION }}-boost-${{ env.BOOST_VERSION }}-openssl-${{ env.OPENSSL_VERSION }}-macos${{ env.MACOS_MIN }}-3
 
       - name: Install tools
         if: steps.cache.outputs.cache-hit != 'true'
-        run: brew install ninja openssl@3
+        run: brew install ninja
+
+      - name: OpenSSL
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          exec > >(tee -a "$RUNNER_TEMP/openssl.log") 2>&1
+          curl -fL -o openssl.tar.gz \
+            "https://github.com/openssl/openssl/releases/download/openssl-$OPENSSL_VERSION/openssl-$OPENSSL_VERSION.tar.gz"
+          echo "$OPENSSL_SHA256  openssl.tar.gz" | shasum -a 256 -c -
+          tar -xf openssl.tar.gz -C "$RUNNER_TEMP"
+          cd "$RUNNER_TEMP/openssl-$OPENSSL_VERSION"
+          ./Configure darwin64-arm64-cc no-shared no-tests no-docs \
+            -mmacosx-version-min="$MACOS_MIN" --prefix="$RUNNER_TEMP/openssl" --libdir=lib
+          make -j"$(sysctl -n hw.ncpu)"
+          make install_sw
 
       - name: Boost headers
         if: steps.cache.outputs.cache-hit != 'true'
@@ -92,7 +110,8 @@ jobs:
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_CXX_STANDARD=20 \
             -DBOOST_ROOT="$RUNNER_TEMP/boost/lib/cmake" \
-            -DOPENSSL_ROOT_DIR="$(brew --prefix openssl@3)" \
+            -DOPENSSL_ROOT_DIR="$RUNNER_TEMP/openssl" \
+            -DOPENSSL_USE_STATIC_LIBS=TRUE \
             -Ddeprecated-functions=OFF \
             -DCMAKE_OSX_DEPLOYMENT_TARGET="$MACOS_MIN" \
             -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/prefix"
@@ -109,12 +128,14 @@ jobs:
           cmake -B build -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
             -DBOOST_ROOT="$RUNNER_TEMP/boost/lib/cmake" \
-            -DCMAKE_PREFIX_PATH="$RUNNER_TEMP/prefix;$(brew --prefix openssl@3);$QT_ROOT_DIR" \
+            -DCMAKE_PREFIX_PATH="$RUNNER_TEMP/prefix;$RUNNER_TEMP/openssl;$QT_ROOT_DIR" \
+            -DOPENSSL_ROOT_DIR="$RUNNER_TEMP/openssl" \
+            -DOPENSSL_USE_STATIC_LIBS=TRUE \
             -DCMAKE_OSX_DEPLOYMENT_TARGET="$MACOS_MIN" \
             -DGUI=OFF
           cmake --build build
           cd build
-          # Qt's frameworks, its plugins and OpenSSL go inside the bundle.
+          # Qt's frameworks and plugins go inside the bundle; OpenSSL is in the binary.
           macdeployqt qbittorrent-nox.app
           xattr -cr qbittorrent-nox.app
           codesign --force --deep --sign - qbittorrent-nox.app
