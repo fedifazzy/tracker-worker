@@ -89,7 +89,7 @@ export function pairingLink(bot: string, key: string, name: string): string {
   return `https://t.me/${bot}?start=d_${keyHash(key)}${encodeName(name)}`
 }
 
-async function askServer(key: string): Promise<MeAnswer> {
+export async function askServer(key: string): Promise<MeAnswer> {
   try {
     const {data} = await axios.get(`${appConfig.TRACKER_API_URL}/me`, {
       headers: {Authorization: `Bearer ${key}`},
@@ -98,6 +98,9 @@ async function askServer(key: string): Promise<MeAnswer> {
     return {paired: true, workerId: data.workerId, owner: data.owner ?? {firstName: null, username: null}}
   } catch (error: any) {
     if (error?.response?.status === 401) return {paired: false, bot: error.response.data?.bot ?? null}
+    // A server from before keys has no /worker/me. The worker then works by
+    // name, which is all that server knows, whichever of the two is updated first.
+    if (error?.response?.status === 404) return {paired: false, bot: null}
     throw error
   }
 }

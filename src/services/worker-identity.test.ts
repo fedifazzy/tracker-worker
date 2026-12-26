@@ -3,7 +3,8 @@ import os from 'os'
 import path from 'path'
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import {appConfig} from '../config'
-import {encodeName, keyHash, MeAnswer, pairingLink, survivesUpdate, WorkerIdentity} from './worker-identity'
+import axios from 'axios'
+import {askServer, encodeName, keyHash, MeAnswer, pairingLink, survivesUpdate, WorkerIdentity} from './worker-identity'
 
 describe('keyHash', () => {
   // The server computes the same string and compares; they must agree to the byte.
@@ -128,5 +129,29 @@ describe('survivesUpdate', () => {
 
   it('has nothing to say off Linux', () => {
     expect(survivesUpdate('/Users/fedi/Library', null)).toBe(true)
+  })
+})
+
+describe('askServer', () => {
+  afterEach(() => vi.restoreAllMocks())
+
+  const failing = (status: number, data: unknown = {}) =>
+    vi.spyOn(axios, 'get').mockRejectedValue(Object.assign(new Error(`status ${status}`), {response: {status, data}}))
+
+  it('reads a refusal as not paired, with the bot to send the owner to', async () => {
+    failing(401, {error: 'not_paired', bot: 'feditracker_bot'})
+    expect(await askServer('k')).toEqual({paired: false, bot: 'feditracker_bot'})
+  })
+
+  // The worker may be updated before the server: then there is no /worker/me,
+  // and fedirasp has to go on working by its name.
+  it('reads a server from before keys as not paired rather than unreachable', async () => {
+    failing(404)
+    expect(await askServer('k')).toEqual({paired: false, bot: null})
+  })
+
+  it('leaves a real failure to the caller', async () => {
+    failing(502)
+    await expect(askServer('k')).rejects.toThrow('status 502')
   })
 })
