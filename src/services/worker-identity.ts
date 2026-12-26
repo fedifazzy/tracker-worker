@@ -37,6 +37,28 @@ function defaultStateDir(): string {
   return fs.existsSync(volume) ? volume : path.join(os.homedir(), '.feditracker')
 }
 
+/**
+ * Whether a directory is on a mount of its own rather than on the container's
+ * root, which an update of the image replaces. Linux only: elsewhere there is
+ * no image to replace, and the answer is yes.
+ */
+export function survivesUpdate(dir: string, mountinfo = readMountinfo()): boolean {
+  if (mountinfo === null) return true
+  const mountPoints = mountinfo
+    .split('\n')
+    .map((line) => line.split(' ')[4])
+    .filter((point) => point && point !== '/')
+  return mountPoints.some((point) => dir === point || dir.startsWith(`${point}/`))
+}
+
+function readMountinfo(): string | null {
+  try {
+    return fs.readFileSync('/proc/self/mountinfo', 'utf8')
+  } catch {
+    return null
+  }
+}
+
 /** The stored key; null when there is none yet, '' when the file is empty. */
 function readKey(file: string): string | null {
   try {
@@ -125,6 +147,20 @@ export class WorkerIdentity {
       this.loadedKey = readKey(file) || fresh
     }
     return this.loadedKey
+  }
+
+  /**
+   * A key that is lost with the next update leaves the worker unpaired, and
+   * someone has to press Start again. Said once at startup, loudly.
+   */
+  warnIfStateIsLost(): void {
+    const dir = this.stateDir()
+    if (survivesUpdate(dir)) return
+    console.warn(
+      `\nWARNING: ${dir} is not on a volume. The worker's key and qBittorrent's list of torrents ` +
+        'are kept there and will be lost with the next update. Mount a volume there, or set STATE_DIR ' +
+        'to a directory that is on one.\n'
+    )
   }
 
   /** The name the computer pairs under. A worker from before keys keeps its own. */

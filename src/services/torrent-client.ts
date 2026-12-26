@@ -7,12 +7,13 @@ import {transmissionPieces} from './torrent-pieces'
 import {qbittorrentPieces} from './qbittorrent-pieces'
 
 /**
- * Transmission stays the default so an upgrade changes nothing on its own.
- * Streaming a torrent that is still downloading needs qBittorrent: Debian ships
- * Transmission 3.00, which has no sequential download at all, and without it
- * pieces arrive rarest-first and a player waits forever.
+ * qBittorrent unless Transmission is asked for. Streaming a torrent that is
+ * still downloading needs qBittorrent: Debian ships Transmission 3.00, which
+ * has no sequential download at all, and without it pieces arrive rarest-first
+ * and a player waits forever. fedirasp has run on qBittorrent since September,
+ * and the macOS app ships it.
  */
-const useQBittorrent = appConfig.TORRENT_CLIENT === 'qbittorrent'
+const useQBittorrent = appConfig.TORRENT_CLIENT !== 'transmission'
 
 export const torrentClient: TorrentClient = useQBittorrent ? qbittorrent : transmission
 export const pieceSource: PieceSource = useQBittorrent ? qbittorrentPieces : transmissionPieces

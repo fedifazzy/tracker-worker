@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest'
-import {infoHashFromMagnet} from './qbittorrent-api'
+import {infoHashFromMagnet, usesStartStop} from './qbittorrent-api'
 
 describe('infoHashFromMagnet', () => {
   const hex = '0123456789abcdef0123456789abcdef01234567'
@@ -25,5 +25,19 @@ describe('infoHashFromMagnet', () => {
   it('refuses a magnet it cannot identify rather than adding the wrong torrent', () => {
     expect(() => infoHashFromMagnet('magnet:?dn=no-hash-here')).toThrow(/infohash/)
     expect(() => infoHashFromMagnet('magnet:?xt=urn:btih:tooshort')).toThrow(/Unrecognised/)
+  })
+})
+
+describe('usesStartStop', () => {
+  it('knows 4.5.2 on the Pi by its pause and resume', () => {
+    expect(usesStartStop('2.8.19')).toBe(false)
+    expect(usesStartStop('2.9.3')).toBe(false)
+  })
+
+  it('knows 5.x by its stop and start, however the version is spelled', () => {
+    expect(usesStartStop('2.11.0')).toBe(true)
+    expect(usesStartStop('2.16.2')).toBe(true)
+    expect(usesStartStop('2.20')).toBe(true)
+    expect(usesStartStop('3.0\n')).toBe(true)
   })
 })

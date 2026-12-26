@@ -19,6 +19,16 @@ export class QBittorrentApi {
     return this.send<T>(() => this.client.get<T>(endpoint, {params, headers: this.headers()}))
   }
 
+  /**
+   * For answers that are plain text and must stay so: axios would parse a
+   * version like "2.20" as the number 2.2.
+   */
+  async getText(endpoint: string): Promise<string> {
+    return this.send<string>(() =>
+      this.client.get<string>(endpoint, {headers: this.headers(), responseType: 'text', transformResponse: (d) => d})
+    )
+  }
+
   async post<T = string>(endpoint: string, form: Record<string, any> = {}): Promise<T> {
     const body = new URLSearchParams()
     for (const [key, value] of Object.entries(form)) {
@@ -62,7 +72,18 @@ export class QBittorrentApi {
   }
 }
 
-export const qbittorrentApi = new QBittorrentApi('http://127.0.0.1:8080/api/v2')
+export const qbittorrentApi = new QBittorrentApi(`${appConfig.QBT_URL || 'http://127.0.0.1:8080'}/api/v2`)
+
+/**
+ * qBittorrent 5 renamed pause and resume to stop and start (Web API 2.11),
+ * and its torrents report stoppedDL and stoppedUP instead of pausedDL and
+ * pausedUP. The Pi runs Debian's 4.5.2 and the macOS app ships 5, so the
+ * worker speaks both and asks which one it is talking to.
+ */
+export function usesStartStop(webApiVersion: string): boolean {
+  const [major, minor] = webApiVersion.trim().split('.').map(Number)
+  return major > 2 || (major === 2 && minor >= 11)
+}
 
 /**
  * qBittorrent's add endpoint answers "Ok." rather than telling you what it just

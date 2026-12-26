@@ -14,6 +14,7 @@ export class TasksFetcher {
   private lastPairingCheck = 0
 
   async start() {
+    workerIdentity.warnIfStateIsLost()
     await workerIdentity.refresh()
     this.startFetch()
     progressReporter.start()

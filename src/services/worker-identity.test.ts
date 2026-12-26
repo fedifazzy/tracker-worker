@@ -3,7 +3,7 @@ import os from 'os'
 import path from 'path'
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest'
 import {appConfig} from '../config'
-import {encodeName, keyHash, MeAnswer, pairingLink, WorkerIdentity} from './worker-identity'
+import {encodeName, keyHash, MeAnswer, pairingLink, survivesUpdate, WorkerIdentity} from './worker-identity'
 
 describe('keyHash', () => {
   // The server computes the same string and compares; they must agree to the byte.
@@ -91,5 +91,29 @@ describe('WorkerIdentity', () => {
     reachable = false
 
     expect(await id.refresh()).toMatchObject({mode: 'key', workerId: 'MacBook'})
+  })
+})
+
+describe('survivesUpdate', () => {
+  // What /proc/self/mountinfo looks like in a container with a named volume and a bind mount.
+  const mountinfo = [
+    '500 400 0:50 / / rw,relatime - overlay overlay rw',
+    '501 500 0:52 / /proc rw - proc proc rw',
+    '520 500 179:2 /var/lib/docker/volumes/src_transmission-state/_data /var/lib/transmission-daemon rw - ext4 /dev/root rw',
+    '521 500 179:2 /home/pi/tracker/downloads /var/www/html/wd rw - ext4 /dev/root rw',
+  ].join('\n')
+
+  it('trusts a directory on a volume, and anything under it', () => {
+    expect(survivesUpdate('/var/lib/transmission-daemon', mountinfo)).toBe(true)
+    expect(survivesUpdate('/var/lib/transmission-daemon/qbittorrent', mountinfo)).toBe(true)
+  })
+
+  it('warns about a directory on the image itself', () => {
+    expect(survivesUpdate('/config', mountinfo)).toBe(false)
+    expect(survivesUpdate('/var/lib/transmission', mountinfo)).toBe(false)
+  })
+
+  it('has nothing to say off Linux', () => {
+    expect(survivesUpdate('/Users/fedi/Library', null)).toBe(true)
   })
 })

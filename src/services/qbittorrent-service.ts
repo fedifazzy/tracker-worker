@@ -8,7 +8,7 @@ import {
   TransmissionFileInfo,
 } from '../models'
 import {appConfig} from '../config'
-import {infoHashFromMagnet, qbittorrentApi} from './qbittorrent-api'
+import {infoHashFromMagnet, qbittorrentApi, usesStartStop} from './qbittorrent-api'
 
 type QbTorrent = {
   hash: string
@@ -30,7 +30,16 @@ type QbFile = {
 }
 
 /** States qBittorrent uses while bytes are still coming in. */
-const DOWNLOADING_STATES = ['downloading', 'metaDL', 'stalledDL', 'forcedDL', 'queuedDL', 'checkingDL', 'allocating']
+const DOWNLOADING_STATES = [
+  'downloading',
+  'metaDL',
+  'forcedMetaDL',
+  'stalledDL',
+  'forcedDL',
+  'queuedDL',
+  'checkingDL',
+  'allocating',
+]
 const SEEDING_STATES = ['uploading', 'stalledUP', 'forcedUP', 'queuedUP', 'checkingUP']
 
 function formatBytes(bytes: number): string {
@@ -53,7 +62,10 @@ function formatEta(seconds: number): string {
 function stateToString(state: string): string {
   if (DOWNLOADING_STATES.indexOf(state) >= 0) return 'Downloading'
   if (SEEDING_STATES.indexOf(state) >= 0) return 'Seeding'
-  if (state === 'pausedDL' || state === 'pausedUP') return 'Stopped'
+  // paused* up to 4.6, stopped* from 5.0.
+  if (state === 'pausedDL' || state === 'pausedUP' || state === 'stoppedDL' || state === 'stoppedUP') {
+    return 'Stopped'
+  }
   if (state === 'checkingResumeData' || state === 'moving') return 'Verifying'
   if (state === 'error' || state === 'missingFiles') return 'Error'
   return 'Unknown'
@@ -123,11 +135,25 @@ export class QBittorrentService implements TorrentClient {
   }
 
   async resume(hash: string): Promise<void> {
-    await qbittorrentApi.post('/torrents/resume', {hashes: hash})
+    await qbittorrentApi.post((await this.startStop()) ? '/torrents/start' : '/torrents/resume', {hashes: hash})
   }
 
   async stop(hash: string): Promise<void> {
-    await qbittorrentApi.post('/torrents/pause', {hashes: hash})
+    await qbittorrentApi.post((await this.startStop()) ? '/torrents/stop' : '/torrents/pause', {hashes: hash})
+  }
+
+  private startStopNames: Promise<boolean> | null = null
+
+  /** Asked once: the version does not change under a running worker. */
+  private startStop(): Promise<boolean> {
+    this.startStopNames ??= qbittorrentApi
+      .getText('/app/webapiVersion')
+      .then(usesStartStop)
+      .catch((error) => {
+        this.startStopNames = null
+        throw error
+      })
+    return this.startStopNames
   }
 
   async selectFile(hash: string, fileId: number | string): Promise<void> {

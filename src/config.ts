@@ -24,6 +24,8 @@ class AppConfig {
     'STATE_DIR',
     'STREAM_PORT',
     'TORRENT_CLIENT',
+    // Where qBittorrent's web interface listens, if not on 127.0.0.1:8080.
+    'QBT_URL',
     'QBT_USERNAME',
     'QBT_PASSWORD',
     'SEQUENTIAL_DOWNLOAD',
