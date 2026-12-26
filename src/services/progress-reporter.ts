@@ -1,15 +1,15 @@
-import {appConfig} from '../config'
-import {createHttpClient} from '../http'
 import {torrentClient} from './torrent-client'
+import {createTrackerClient} from './tracker-client'
+import {workerIdentity} from './worker-identity'
 
 export class ProgressReporter {
   private readonly reportInterval = 15000
-  private readonly httpClient = createHttpClient(appConfig.TRACKER_API_URL)
+  private readonly httpClient = createTrackerClient()
   private intervalId: ReturnType<typeof setInterval> | null = null
 
-  start(workerId: string) {
+  start() {
     this.intervalId = setInterval(() => {
-      this.report(workerId)
+      this.report()
     }, this.reportInterval)
   }
 
@@ -20,12 +20,13 @@ export class ProgressReporter {
     }
   }
 
-  private async report(workerId: string) {
+  private async report() {
+    if (!workerIdentity.canCall()) return
     try {
       const torrents = await torrentClient.getDownloadingTorrents()
       if (torrents.length === 0) return
 
-      await this.httpClient.post('/progress', {workerId, torrents})
+      await this.httpClient.post('/progress', {torrents})
     } catch (error: any) {
       console.log("Can't report progress", error?.message)
     }

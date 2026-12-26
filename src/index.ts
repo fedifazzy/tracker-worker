@@ -7,11 +7,12 @@ process.on('unhandledRejection', (rejection: any) => {
   console.error(rejection?.message || rejection)
 })
 
-import {appConfig} from './config'
+import {appConfig, shareConfigWithDoneScript} from './config'
 import {tasksFetcher} from './services/tasks-fetcher'
 import {streamServer} from './services/stream-server'
 import {initTorrentClient} from './services/torrent-client'
 
+shareConfigWithDoneScript()
 initTorrentClient().catch((error) => console.error(error?.message || error))
 tasksFetcher.start()
 

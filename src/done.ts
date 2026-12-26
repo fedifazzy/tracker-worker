@@ -1,7 +1,8 @@
 #!/usr/bin/node
 import {uploadFiles, removeFiles, addPlaylist, hasFiles} from './utils'
 import {appConfig} from './config'
-import axios from 'axios'
+import {createTrackerClient} from './services/tracker-client'
+import {workerIdentity} from './services/worker-identity'
 
 const main = async () => {
   // Transmission sets these in the environment; qBittorrent has no equivalent
@@ -19,12 +20,13 @@ const main = async () => {
     await addPlaylist(files, torrentName)
   }
 
+  // A process of its own, started by the torrent client, so it finds out
+  // afresh whether the worker is paired.
+  await workerIdentity.refresh()
+  if (!workerIdentity.canCall()) return
+
   try {
-    await axios.post(`${appConfig.TRACKER_API_URL}/downloaded`, {
-      hash,
-      torrentName: `${torrentName}`,
-      workerId: appConfig.WORKER_ID,
-    })
+    await createTrackerClient().post('/downloaded', {hash, torrentName: `${torrentName}`})
   } catch (e) {
     console.error('Failed to report download:', e?.message)
   }

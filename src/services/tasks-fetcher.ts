@@ -1,38 +1,35 @@
-import {appConfig, initWorker} from '../config'
-import {createHttpClient} from '../http'
 import {Task, TaskCompletePayload, TaskType} from '../models'
 import {taskProcessor} from './task-processor'
 import {progressReporter} from './progress-reporter'
+import {createTrackerClient} from './tracker-client'
+import {workerIdentity} from './worker-identity'
+
+/** How often a worker nobody has paired yet asks whether someone pressed Start. */
+const PAIRING_CHECK_MS = 10_000
 
 export class TasksFetcher {
   private readonly fetchInterval = 5000
-  private readonly httpClient = createHttpClient(appConfig.TRACKER_API_URL)
-  private readonly username = appConfig.TG_USERNAME
-  private workerId: string
+  private readonly httpClient = createTrackerClient()
+  private startedReported = false
+  private lastPairingCheck = 0
 
   async start() {
-    this.workerId = await initWorker()
-
-    console.log(
-      `Worker \x1b[33m${this.workerId}\x1b[0m registered for ${this.username}.\nStart downloads via bot https://t.me/feditracker_bot`
-    )
-
-    this.reportStarted()
+    await workerIdentity.refresh()
     this.startFetch()
-    progressReporter.start(this.workerId)
+    progressReporter.start()
   }
 
+  /**
+   * Sent once the server will listen: a worker that starts before anyone
+   * pressed Start reports it after pairing instead.
+   */
   private async reportStarted() {
     const version = process.env.BUILD_SHA
-    if (!version) return
+    if (!version || this.startedReported) return
 
     try {
-      await this.httpClient.post('/started', {
-        workerId: this.workerId,
-        ownerUsername: this.username,
-        version,
-        changelog: process.env.BUILD_CHANGELOG || '',
-      })
+      await this.httpClient.post('/started', {version})
+      this.startedReported = true
     } catch (error) {
       console.log("Can't report worker started", error?.message)
     }
@@ -45,13 +42,17 @@ export class TasksFetcher {
   }
 
   async getTasks() {
+    if (!workerIdentity.canCall()) {
+      if (Date.now() - this.lastPairingCheck < PAIRING_CHECK_MS) return
+      this.lastPairingCheck = Date.now()
+      await workerIdentity.refresh()
+      if (!workerIdentity.canCall()) return
+    }
+
+    await this.reportStarted()
+
     try {
-      const response = await this.httpClient.get<Task[]>('/get-tasks', {
-        params: {
-          ownerUsername: this.username,
-          workerId: this.workerId,
-        },
-      })
+      const response = await this.httpClient.get<Task[]>('/get-tasks')
 
       for (const task of response.data) {
         let result: TaskCompletePayload = undefined
@@ -63,7 +64,10 @@ export class TasksFetcher {
         await this.taskDone(task.id, task.type, result)
       }
     } catch (error: any) {
-      console.log("Can't fetch tasks", error?.message)
+      // Refused: the key was disconnected, or the old way was closed by pairing
+      // from somewhere else. Ask the server where this worker stands now.
+      if (error?.response?.status === 401) await workerIdentity.refresh()
+      else console.log("Can't fetch tasks", error?.message)
     }
   }
 

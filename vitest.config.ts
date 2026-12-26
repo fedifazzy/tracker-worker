@@ -2,12 +2,11 @@ import {defineConfig} from 'vitest/config'
 
 export default defineConfig({
   test: {
-    // config.ts validates at import time and every service module reaches it
-    // through the singletons they export, so the required variables have to
-    // exist before anything is loaded.
+    // The server's address has a default now, and that default is production.
+    // The tests mock every request, and this makes sure one that slipped
+    // through goes nowhere.
     env: {
       TRACKER_API_URL: 'http://127.0.0.1:1/test',
-      TG_USERNAME: 'test',
     },
   },
 })

@@ -1,20 +1,27 @@
 import path from 'path'
 import fs from 'fs'
-import {random} from './services/random'
 
 type Config = {
   [K in (typeof AppConfig.fields)[number]]: string
 }
 
+/** Where the bot's server is, unless a worker is pointed somewhere else. */
+const DEFAULT_TRACKER_API_URL = 'https://api.fedifazzy.download/worker'
+
 class AppConfig {
   static readonly fields = [
     'TRACKER_API_URL',
-    'TG_USERNAME',
     'S3_BUCKET',
     'S3_ACCESS_KEY',
     'S3_SECRET',
     'S3_REGION',
+    // The name a worker from before keys goes by. A new worker needs none: it
+    // is named after the computer when it is paired.
     'WORKER_ID',
+    // The name to pair under, if not the computer's own.
+    'WORKER_NAME',
+    // Where the key lives. It has to survive an update of the worker.
+    'STATE_DIR',
     'STREAM_PORT',
     'TORRENT_CLIENT',
     'QBT_USERNAME',
@@ -24,22 +31,12 @@ class AppConfig {
     'DLNA_RENDERER_URL',
   ] as const
 
-  private readonly requiredFields: Partial<typeof AppConfig.fields> = ['TRACKER_API_URL', 'TG_USERNAME']
   private readonly envPath = path.resolve(__dirname, '../.env')
 
   private container: Config
 
   constructor() {
     this.init()
-    this.validate()
-  }
-
-  async initWorkerName() {
-    if (!this.container.WORKER_ID) {
-      this.container.WORKER_ID = await random.generateName()
-    }
-    this.shareForTransmissionDoneScript()
-    return this.container.WORKER_ID
   }
 
   private init(): void {
@@ -48,9 +45,14 @@ class AppConfig {
       acc[field] = process.env[field]
       return acc
     }, {} as Config)
+    this.container.TRACKER_API_URL ||= DEFAULT_TRACKER_API_URL
   }
 
-  private shareForTransmissionDoneScript(): void {
+  /**
+   * Transmission runs its completion script with an empty environment, so the
+   * script reads the settings from a file next to it instead.
+   */
+  shareWithDoneScript(): void {
     if (process.env.TR_APP_VERSION) {
       return
     }
@@ -65,14 +67,6 @@ class AppConfig {
     )
   }
 
-  private validate(): void {
-    for (const field of this.requiredFields) {
-      if (!this.container[field]) {
-        throw new Error(`Missing required env variable: ${field}`)
-      }
-    }
-  }
-
   get value(): Config {
     return this.container
   }
@@ -80,8 +74,6 @@ class AppConfig {
 
 const configInstance = new AppConfig()
 
-export const initWorker = async () => {
-  return await configInstance.initWorkerName()
-}
+export const shareConfigWithDoneScript = () => configInstance.shareWithDoneScript()
 
 export const appConfig = configInstance.value
