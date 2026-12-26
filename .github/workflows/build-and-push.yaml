@@ -4,6 +4,17 @@ on:
   push:
     branches:
       - main
+    # Only what goes into the image. Every new image is pulled by watchtower on
+    # the Pi within five minutes, which restarts the worker and stops whatever
+    # is playing on the television, so the macOS app in app/, the docs and this
+    # file itself must not set that off. A change here is run by hand.
+    paths:
+      - 'src/**'
+      - 'docker/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'tsconfig.json'
+  workflow_dispatch:
 
 env:
   REGISTRY: ghcr.io
@@ -18,6 +29,17 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+
+      # Nothing is pushed if the tests fail: the image goes straight to the Pi.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 18
+          cache: npm
+
+      - name: Test
+        run: |
+          npm ci
+          npm test
 
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v3
