@@ -39,10 +39,11 @@ jobs:
   # waits for one of its own. qBittorrent comes from the cache in seconds.
   app:
     name: FediTracker.app
-    # Sequoia, the oldest macOS GitHub still has. What is built here says
-    # MACOS_MIN as the oldest macOS it runs on, OpenSSL included, which is why
-    # OpenSSL is built here rather than taken from Homebrew.
-    runs-on: macos-15
+    # What is built here says MACOS_MIN as the oldest macOS it runs on,
+    # OpenSSL included, which is why OpenSSL is built here rather than taken
+    # from Homebrew. macos-26 rather than macos-15: GitHub kept dropping jobs
+    # that waited a quarter of an hour for a macos-15 machine.
+    runs-on: macos-26
     timeout-minutes: 120
     permissions:
       contents: write
