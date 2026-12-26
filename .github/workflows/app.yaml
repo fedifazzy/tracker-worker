@@ -175,12 +175,10 @@ jobs:
           ditto -x -k release/FediTracker-arm64.zip "$try"
           codesign --verify --deep --strict "$try/FediTracker.app"
           "$try/FediTracker.app/Contents/MacOS/FediTracker" --smoke-test
-          {
-            echo '### Sizes'
-            echo '```'
-            du -sh "$try/FediTracker.app" "$try/FediTracker.app/Contents/Resources/qbittorrent-nox.app" release/FediTracker-arm64.zip
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
+          # As an annotation too: annotations can be read without a token.
+          sizes="app $(du -sh "$try/FediTracker.app" | cut -f1), qBittorrent inside it $(du -sh "$try/FediTracker.app/Contents/Resources/qbittorrent-nox.app" | cut -f1), zip $(du -sh release/FediTracker-arm64.zip | cut -f1)"
+          echo "::notice title=Sizes::$sizes"
+          echo "### Sizes: $sizes" >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@v7
         with:
