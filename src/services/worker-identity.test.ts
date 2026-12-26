@@ -73,6 +73,19 @@ describe('WorkerIdentity', () => {
     expect(id.canCall()).toBe(true)
   })
 
+  // Paired once and the key lost: the name will never work again, so the
+  // worker waits for Start instead of knocking every five seconds.
+  it('stops using the name once the server has refused it', async () => {
+    appConfig.WORKER_ID = 'fedirasp'
+    const id = identity(async () => ({paired: false, bot: 'feditracker_bot'}))
+    await id.refresh()
+
+    id.refused()
+
+    expect(await id.refresh()).toEqual({mode: 'unpaired'})
+    expect(id.canCall()).toBe(false)
+  })
+
   it('does nothing but show its link while nobody has paired it', async () => {
     const id = identity(async () => ({paired: false, bot: 'feditracker_bot'}))
 

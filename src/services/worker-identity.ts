@@ -106,6 +106,8 @@ export class WorkerIdentity {
   private current: Identity = {mode: 'unpaired'}
   private loadedKey: string | null = null
   private lastLinkShown = 0
+  /** The server said no to the name, which it does for good once the worker has been paired. */
+  private nameRefused = false
 
   constructor(
     private readonly ask: (key: string) => Promise<MeAnswer> = askServer,
@@ -114,6 +116,15 @@ export class WorkerIdentity {
 
   get(): Identity {
     return this.current
+  }
+
+  /**
+   * The server refused a request. If it was by name, the name is closed for
+   * good: the worker was paired, perhaps with a key that is now lost. Asking by
+   * name again every five seconds would change nothing.
+   */
+  refused(): void {
+    if (this.current.mode === 'legacy') this.nameRefused = true
   }
 
   /** Whether requests can go out at all. */
@@ -186,7 +197,8 @@ export class WorkerIdentity {
     // Compared rather than tested for truth: without strict mode TypeScript
     // does not narrow the union on a bare boolean.
     if (answer.paired === false) {
-      this.current = appConfig.WORKER_ID ? {mode: 'legacy', workerId: appConfig.WORKER_ID} : {mode: 'unpaired'}
+      this.current =
+        appConfig.WORKER_ID && !this.nameRefused ? {mode: 'legacy', workerId: appConfig.WORKER_ID} : {mode: 'unpaired'}
       this.showLink(answer.bot ?? DEFAULT_BOT, key)
       return this.current
     }

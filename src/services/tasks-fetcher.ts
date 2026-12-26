@@ -67,7 +67,10 @@ export class TasksFetcher {
     } catch (error: any) {
       // Refused: the key was disconnected, or the old way was closed by pairing
       // from somewhere else. Ask the server where this worker stands now.
-      if (error?.response?.status === 401) await workerIdentity.refresh()
+      if (error?.response?.status === 401) {
+        workerIdentity.refused()
+        await workerIdentity.refresh()
+      }
       else console.log("Can't fetch tasks", error?.message)
     }
   }
