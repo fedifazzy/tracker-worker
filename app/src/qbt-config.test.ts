@@ -1,6 +1,6 @@
 import crypto from 'crypto'
 import {describe, expect, it} from 'vitest'
-import {appSettings, passwordHash, setIniValues} from './qbt-config'
+import {appSettings, passwordHash, sessionCookie, setIniValues} from './qbt-config'
 
 describe('passwordHash', () => {
   // qBittorrent checks a login against this, so it has to be its own format.
@@ -74,5 +74,18 @@ describe('appSettings', () => {
     expect(Preferences['WebUI\\CSRFProtection']).toBe('true')
     expect(Preferences['WebUI\\HostHeaderValidation']).toBe('true')
     expect(Preferences['WebUI\\Password_PBKDF2']).toBe('"@ByteArray(a:b)"')
+  })
+})
+
+describe('sessionCookie', () => {
+  // 5.0 renamed the cookie, and a login that looked for SID= failed on the Mac.
+  it('finds the cookie of either version', () => {
+    expect(sessionCookie(['SID=abc; HttpOnly; path=/'])).toBe('SID=abc')
+    expect(sessionCookie(['QBT_SID_49192=xyz; HttpOnly; SameSite=Strict; path=/'])).toBe('QBT_SID_49192=xyz')
+  })
+
+  it('ignores other cookies and an answer without one', () => {
+    expect(sessionCookie(['other=1', 'QBT_SID_8080=s'])).toBe('QBT_SID_8080=s')
+    expect(sessionCookie([])).toBeNull()
   })
 })

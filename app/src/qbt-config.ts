@@ -96,3 +96,17 @@ export function appSettings({port, passwordHash: hash, downloads}: {port: number
     },
   }
 }
+
+/**
+ * The session cookie from a login's Set-Cookie headers: SID up to 4.6, and
+ * QBT_SID_<port> from 5.0 on, so that two instances on one host do not log
+ * each other out (src/webui/webapplication.cpp).
+ */
+export function sessionCookie(setCookies: string[]): string | null {
+  for (const header of setCookies) {
+    const pair = header.split(';')[0].trim()
+    const name = pair.split('=')[0]
+    if (name === 'SID' || name.startsWith('QBT_SID_')) return pair
+  }
+  return null
+}

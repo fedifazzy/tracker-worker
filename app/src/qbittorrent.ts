@@ -3,7 +3,7 @@ import crypto from 'crypto'
 import fs from 'fs'
 import net from 'net'
 import path from 'path'
-import {appSettings, passwordHash, setIniValues} from './qbt-config'
+import {appSettings, passwordHash, sessionCookie, setIniValues} from './qbt-config'
 
 export type QbtState =
   | {status: 'starting'}
@@ -196,9 +196,10 @@ export class QBittorrent {
       headers: {'Content-Type': 'application/x-www-form-urlencoded'},
       body: new URLSearchParams({username: 'feditracker', password: this.password}),
     })
-    const sid = response.headers.get('set-cookie')?.match(/SID=[^;]+/)?.[0]
-    if (!response.ok || !sid) throw new Error(`login refused: ${response.status}`)
-    this.cookie = sid
+    // 200 with "Ok." up to 4.6, 204 from 5.0 on; either way the cookie is what counts.
+    const cookie = sessionCookie(response.headers.getSetCookie())
+    if (!response.ok || !cookie) throw new Error(`login refused: ${response.status}`)
+    this.cookie = cookie
   }
 
   private async waitForApi(): Promise<string> {
