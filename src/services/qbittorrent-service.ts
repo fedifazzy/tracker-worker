@@ -7,7 +7,7 @@ import {
   TorrentListItem,
   TransmissionFileInfo,
 } from '../models'
-import {appConfig} from '../config'
+import {appConfig, isApp} from '../config'
 import {infoHashFromMagnet, qbittorrentApi, usesStartStop} from './qbittorrent-api'
 
 type QbTorrent = {
@@ -21,6 +21,8 @@ type QbTorrent = {
   completed: number
   dlspeed: number
   priority: number
+  /** Comma-separated. */
+  tags?: string
 }
 
 type QbFile = {
@@ -85,6 +87,10 @@ export class QBittorrentService implements TorrentClient {
    * API takes JSON, which survives intact.
    */
   async applySettings(): Promise<void> {
+    // The app writes qBittorrent's settings itself before it starts it, and
+    // reports finished downloads with completion-watcher.ts instead of a hook.
+    if (isApp) return
+
     const doneScript = path.resolve(__dirname, '../done.js')
 
     const preferences: Record<string, unknown> = {
@@ -241,6 +247,25 @@ export class QBittorrentService implements TorrentClient {
         rateDownload: torrent.dlspeed ?? 0,
         eta: SEEDING_STATES.indexOf(torrent.state) >= 0 ? 0 : torrent.eta,
       }))
+  }
+
+  /** Torrents that have every piece that was wanted, with their tags. */
+  async finished(): Promise<{hash: string; name: string; tags: string[]}[]> {
+    const torrents = await this.info()
+    return torrents
+      .filter((torrent) => torrent.progress >= 1)
+      .map((torrent) => ({
+        hash: torrent.hash,
+        name: torrent.name,
+        tags: (torrent.tags ?? '')
+          .split(',')
+          .map((tag) => tag.trim())
+          .filter(Boolean),
+      }))
+  }
+
+  async addTag(hash: string, tag: string): Promise<void> {
+    await qbittorrentApi.post('/torrents/addTags', {hashes: hash, tags: tag})
   }
 
   private async info(): Promise<QbTorrent[]> {

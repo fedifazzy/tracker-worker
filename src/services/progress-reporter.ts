@@ -1,6 +1,7 @@
 import {torrentClient} from './torrent-client'
 import {createTrackerClient} from './tracker-client'
 import {workerIdentity} from './worker-identity'
+import {appBridge} from './app-bridge'
 
 export class ProgressReporter {
   private readonly reportInterval = 15000
@@ -21,10 +22,11 @@ export class ProgressReporter {
   }
 
   private async report() {
-    if (!workerIdentity.canCall()) return
     try {
       const torrents = await torrentClient.getDownloadingTorrents()
-      if (torrents.length === 0) return
+      // The app keeps the Mac awake while something is coming in, paired or not.
+      appBridge.send({type: 'activity', downloading: torrents.filter((torrent) => torrent.percentDone < 1).length})
+      if (torrents.length === 0 || !workerIdentity.canCall()) return
 
       await this.httpClient.post('/progress', {torrents})
     } catch (error: any) {

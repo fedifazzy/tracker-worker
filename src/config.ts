@@ -22,6 +22,10 @@ class AppConfig {
     'WORKER_NAME',
     // Where the key lives. It has to survive an update of the worker.
     'STATE_DIR',
+    // Set to 1 by the macOS app, which runs the worker as a process of its own.
+    'FEDITRACKER_APP',
+    // Where the torrent client puts downloads; the app checks it before a download.
+    'DOWNLOADS_DIR',
     'STREAM_PORT',
     'TORRENT_CLIENT',
     // Where qBittorrent's web interface listens, if not on 127.0.0.1:8080.
@@ -55,7 +59,9 @@ class AppConfig {
    * script reads the settings from a file next to it instead.
    */
   shareWithDoneScript(): void {
-    if (process.env.TR_APP_VERSION) {
+    // In the app the worker sits inside a signed bundle that must not be
+    // written to, and no completion script runs: completion-watcher.ts does.
+    if (process.env.TR_APP_VERSION || this.container.FEDITRACKER_APP === '1') {
       return
     }
     fs.writeFileSync(
@@ -79,3 +85,6 @@ const configInstance = new AppConfig()
 export const shareConfigWithDoneScript = () => configInstance.shareWithDoneScript()
 
 export const appConfig = configInstance.value
+
+/** Running inside the macOS app rather than in Docker. */
+export const isApp = appConfig.FEDITRACKER_APP === '1'

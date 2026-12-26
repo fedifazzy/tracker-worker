@@ -137,6 +137,18 @@ export type Task =
   | ListTorrentsTask
   | CastTask
 
+/**
+ * Why a task failed, as a code the server has a phrase for. The message
+ * stays in the worker's log; the server never shows it to anyone.
+ */
+export type TaskErrorCode = 'no_folder' | 'no_space' | 'fat32' | 'no_peers' | 'failed'
+
+export class TaskError extends Error {
+  constructor(readonly code: TaskErrorCode, message?: string) {
+    super(message ?? code)
+  }
+}
+
 export type AddTorrentResult = {
   hash: string
   filesList: TransmissionFileInfo[]

@@ -111,6 +111,9 @@ export class WorkerIdentity {
   private lastLinkShown = 0
   /** The server said no to the name, which it does for good once the worker has been paired. */
   private nameRefused = false
+  /** The bot the server names when it refuses; the link leads there. */
+  private bot = DEFAULT_BOT
+  private listener: ((identity: Identity) => void) | null = null
 
   constructor(
     private readonly ask: (key: string) => Promise<MeAnswer> = askServer,
@@ -128,6 +131,28 @@ export class WorkerIdentity {
    */
   refused(): void {
     if (this.current.mode === 'legacy') this.nameRefused = true
+  }
+
+  /** Told after every refresh, so the app can show where the worker stands. */
+  onChange(listener: (identity: Identity) => void): void {
+    this.listener = listener
+  }
+
+  /** Where to press Start; null once there is nothing to pair. */
+  link(): string | null {
+    return this.current.mode === 'key' ? null : pairingLink(this.bot, this.key(), this.name())
+  }
+
+  /**
+   * «Отключить компьютер» in the app: the server forgets the key and tells
+   * the owner, and the worker goes back to showing its link.
+   */
+  async disconnect(): Promise<void> {
+    await axios.delete(`${appConfig.TRACKER_API_URL}/me`, {
+      headers: {Authorization: `Bearer ${this.key()}`},
+      timeout: 30000,
+    })
+    await this.refresh()
   }
 
   /** Whether requests can go out at all. */
@@ -202,15 +227,16 @@ export class WorkerIdentity {
     if (answer.paired === false) {
       this.current =
         appConfig.WORKER_ID && !this.nameRefused ? {mode: 'legacy', workerId: appConfig.WORKER_ID} : {mode: 'unpaired'}
-      this.showLink(answer.bot ?? DEFAULT_BOT, key)
-      return this.current
+      this.bot = answer.bot ?? this.bot
+      this.showLink(this.bot, key)
+    } else {
+      const ownerName = answer.owner.username ? `@${answer.owner.username}` : answer.owner.firstName
+      if (this.current.mode !== 'key') {
+        console.log(`Paired as ${answer.workerId}${ownerName ? `, owned by ${ownerName}` : ''}`)
+      }
+      this.current = {mode: 'key', key, workerId: answer.workerId, ownerName}
     }
-
-    const ownerName = answer.owner.username ? `@${answer.owner.username}` : answer.owner.firstName
-    if (this.current.mode !== 'key') {
-      console.log(`Paired as ${answer.workerId}${ownerName ? `, owned by ${ownerName}` : ''}`)
-    }
-    this.current = {mode: 'key', key, workerId: answer.workerId, ownerName}
+    this.listener?.(this.current)
     return this.current
   }
 
