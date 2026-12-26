@@ -15,7 +15,8 @@ type Options = {
   binary: string
   /** Where qBittorrent keeps its settings and its list of torrents. */
   profile: string
-  downloads: string
+  /** Asked at every start: the folder can be changed from the menu. */
+  downloads: () => string
   /** The app's own state: the web interface password and the process id. */
   stateDir: string
   log: (line: string) => void
@@ -69,7 +70,8 @@ export class QBittorrent {
   }
 
   async start(): Promise<string> {
-    const {binary, profile, downloads, log, onState} = this.options
+    const {binary, profile, log, onState} = this.options
+    const downloads = this.options.downloads()
     onState({status: 'starting'})
     this.stopping = false
 
@@ -185,7 +187,7 @@ export class QBittorrent {
     const settings = appSettings({
       port: this.port,
       passwordHash: passwordHash(this.password),
-      downloads: this.options.downloads,
+      downloads: this.options.downloads(),
     })
     fs.writeFileSync(file, setIniValues(current, settings), {mode: 0o600})
   }

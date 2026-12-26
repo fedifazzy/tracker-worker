@@ -1,13 +1,13 @@
-// One file for the main process. Electron itself comes from the app, never from the bundle.
+// The app in four files: the main process, the preload and page of its
+// window, and the worker, which is the same code as in Docker. Electron itself
+// comes from the app, never from a bundle.
 import {build} from 'esbuild'
 
-await build({
-  entryPoints: ['src/main.ts'],
-  bundle: true,
-  platform: 'node',
-  format: 'cjs',
-  target: 'node22',
-  external: ['electron'],
-  outfile: 'dist/main.js',
-  logLevel: 'info',
-})
+const node = {bundle: true, platform: 'node', format: 'cjs', target: 'node22', external: ['electron'], logLevel: 'info'}
+
+await Promise.all([
+  build({...node, entryPoints: ['src/main.ts'], outfile: 'dist/main.js'}),
+  build({...node, entryPoints: ['src/preload.ts'], outfile: 'dist/preload.js'}),
+  build({...node, entryPoints: ['../src/index.ts'], outfile: 'dist/worker.js'}),
+  build({bundle: true, platform: 'browser', format: 'iife', target: 'chrome120', entryPoints: ['src/renderer.ts'], outfile: 'dist/renderer.js', logLevel: 'info'}),
+])

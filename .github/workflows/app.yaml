@@ -155,11 +155,15 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: app/package-lock.json
+          cache-dependency-path: |
+            package-lock.json
+            app/package-lock.json
 
       - name: Build
         run: |
           exec > >(tee -a "$RUNNER_TEMP/app.log") 2>&1
+          # The worker inside the app is built from ../src with the worker's packages.
+          (cd .. && npm ci --no-audit --no-fund)
           npm ci
           npm test
           npm run typecheck

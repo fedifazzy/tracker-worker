@@ -5,6 +5,7 @@ directories:
   output: release
 files:
   - dist/**/*
+  - assets/window.html
   - package.json
 # Outside the asar archive, so that macOS finds the @2x menu bar icon next to
 # the plain one.
@@ -31,3 +32,5 @@ mac:
   extendInfo:
     # A menu bar app: no Dock icon.
     LSUIElement: true
+    # No App Nap: a download must not be slowed down because no window is open.
+    NSAppSleepDisabled: true

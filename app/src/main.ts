@@ -1,23 +1,34 @@
-import {app, Menu, Tray, shell} from 'electron'
+import {app, clipboard, dialog, Menu, MenuItemConstructorOptions, powerMonitor, powerSaveBlocker, shell, Tray} from 'electron'
+import {execFileSync} from 'child_process'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
+import QRCode from 'qrcode'
+import {loginItem} from './login-item'
 import {QBittorrent, QbtState} from './qbittorrent'
+import {SettingsStore} from './settings'
+import {AppWindow} from './window'
+import type {WindowState} from './window-state'
+import {WorkerIdentity, WorkerProcess} from './worker-process'
 
 /**
- * FediTracker in the menu bar. This first build only proves the parts that
- * cannot be proven anywhere but on a Mac: that it installs from one line in
- * Terminal, that macOS lets it run with a free signature, and that the
- * qBittorrent inside it starts. The worker comes next.
+ * FediTracker in the menu bar: qBittorrent, the worker that takes downloads
+ * from the bot, and a window to connect the computer to Telegram.
  */
+
+const BOT_URL = 'https://t.me/feditracker_bot'
+const INSTALL_LINE = 'curl -fsSL https://raw.githubusercontent.com/fedifazzy/tracker-worker/main/app/install.sh | sh'
+const RELEASES_URL = 'https://github.com/fedifazzy/tracker-worker/releases/latest'
 
 // Everything of ours in one lowercase folder, Chromium's files included.
 app.setPath('userData', path.join(app.getPath('appData'), 'feditracker'))
 
 const smokeTest = process.argv.includes('--smoke-test')
 const stateDir = app.getPath('userData')
-const downloads = path.join(os.homedir(), 'feditracker')
 const logFile = path.join(app.getPath('logs'), 'app.log')
+const settings = new SettingsStore(path.join(stateDir, 'settings.json'), {
+  downloads: path.join(os.homedir(), 'feditracker'),
+})
 
 function log(line: string) {
   const stamped = `${new Date().toISOString()} ${line}`
@@ -30,83 +41,259 @@ function log(line: string) {
   }
 }
 
+/** The name people gave the Mac in System Settings, which is what it is paired under. */
+function computerName(): string {
+  try {
+    return execFileSync('/usr/sbin/scutil', ['--get', 'ComputerName'], {encoding: 'utf8'}).trim() || os.hostname()
+  } catch {
+    return os.hostname()
+  }
+}
+
+let qbtState: QbtState = {status: 'starting'}
+let identity: WorkerIdentity = {mode: 'starting', workerId: null, ownerName: null, link: null}
+let qr: string | null = null
+let downloading = 0
+let sleepBlocker: number | null = null
+let newVersion: string | null = null
+let tray: Tray | null = null
+
 const qbittorrent = new QBittorrent({
   binary: path.join(process.resourcesPath, 'qbittorrent-nox.app', 'Contents', 'MacOS', 'qbittorrent-nox'),
   profile: path.join(stateDir, 'qbittorrent'),
-  downloads,
+  downloads: () => settings.get().downloads,
   stateDir,
   log,
   onState: (state) => {
     qbtState = state
     log(`qBittorrent: ${JSON.stringify(state)}`)
-    refreshMenu()
+    refresh()
   },
 })
 
-let tray: Tray | null = null
-let qbtState: QbtState = {status: 'starting'}
+const worker = new WorkerProcess({
+  script: path.join(__dirname, 'worker.js'),
+  env: () => ({
+    ...(process.env as Record<string, string>),
+    FEDITRACKER_APP: '1',
+    // Started from Finder or at login, the app has no locale; the worker
+    // checks for a UTF-8 one because qBittorrent needs it.
+    LANG: 'en_US.UTF-8',
+    TORRENT_CLIENT: 'qbittorrent',
+    QBT_URL: qbittorrent.url,
+    QBT_USERNAME: 'feditracker',
+    QBT_PASSWORD: qbittorrent.password,
+    STATE_DIR: stateDir,
+    DOWNLOADS_DIR: settings.get().downloads,
+    WORKER_NAME: computerName(),
+    BUILD_SHA: app.getVersion(),
+  }),
+  log,
+  onIdentity: (next) => void onIdentity(next),
+  onActivity: (count) => onActivity(count),
+})
 
-function stateLine(): string {
-  switch (qbtState.status) {
-    case 'starting':
-      return 'qBittorrent запускается…'
-    case 'running':
-      return `qBittorrent ${qbtState.version} работает`
-    case 'failed':
-      return `qBittorrent не работает: ${qbtState.reason}`
+const appWindow = new AppWindow({
+  html: path.join(__dirname, '..', 'assets', 'window.html'),
+  preload: path.join(__dirname, 'preload.js'),
+  onConnect: () => identity.link && void shell.openExternal(identity.link),
+  onOpenBot: () => void shell.openExternal(BOT_URL),
+})
+
+let pairingShown = false
+
+async function onIdentity(next: WorkerIdentity) {
+  identity = next
+  qr = next.link ? await QRCode.toDataURL(next.link, {margin: 1, width: 352}) : null
+  log(`worker: ${next.mode}${next.workerId ? ` as ${next.workerId}` : ''}`)
+  refresh()
+  // The first time round, the window is the way in; after that it waits for the menu.
+  if (next.mode === 'unpaired' && !pairingShown && !smokeTest) {
+    pairingShown = true
+    appWindow.show()
   }
 }
 
-function refreshMenu() {
-  if (!tray) return
-  tray.setToolTip(`FediTracker — ${stateLine()}`)
-  tray.setContextMenu(
-    Menu.buildFromTemplate([
-      {label: `FediTracker ${app.getVersion()}`, enabled: false},
-      {label: stateLine(), enabled: false},
-      {type: 'separator'},
-      {label: 'Открыть папку загрузок', click: () => void shell.openPath(downloads)},
-      {label: 'Показать журнал', click: () => shell.showItemInFolder(logFile)},
-      {type: 'separator'},
-      {label: 'Выйти', click: () => app.quit()},
-    ])
-  )
+/** Keeps the Mac from going to sleep on its own while something is coming in. */
+function onActivity(count: number) {
+  if (count === downloading) return
+  downloading = count
+  if (count > 0 && sleepBlocker === null) sleepBlocker = powerSaveBlocker.start('prevent-app-suspension')
+  if (count === 0 && sleepBlocker !== null) {
+    powerSaveBlocker.stop(sleepBlocker)
+    sleepBlocker = null
+  }
+  refresh()
 }
 
-async function startQBittorrent() {
+function statusLine(): string {
+  if (qbtState.status === 'failed') return `qBittorrent не работает: ${qbtState.reason}`
+  switch (identity.mode) {
+    case 'starting':
+      return 'Запускается…'
+    case 'key':
+      return identity.ownerName ? `Подключён: ${identity.workerId}, ${identity.ownerName}` : `Подключён: ${identity.workerId}`
+    case 'legacy':
+      return `Работает по-старому: ${identity.workerId}`
+    case 'unpaired':
+      return 'Не подключён'
+  }
+}
+
+function windowState(): WindowState {
+  return {
+    mode: identity.mode,
+    workerId: identity.workerId,
+    ownerName: identity.ownerName,
+    link: identity.link,
+    qr,
+    downloads: settings.get().downloads.replace(os.homedir(), '~'),
+    problem: qbtState.status === 'failed' ? qbtState.reason : null,
+  }
+}
+
+function refresh() {
+  appWindow.update(windowState())
+  if (!tray) return
+  tray.setToolTip(`FediTracker — ${statusLine()}`)
+
+  const paired = identity.mode === 'key'
+  const items: MenuItemConstructorOptions[] = [
+    {label: `FediTracker ${app.getVersion()}`, enabled: false},
+    {label: statusLine(), enabled: false},
+  ]
+  if (downloading > 0) items.push({label: `Качается: ${downloading}`, enabled: false})
+  if (newVersion) items.push({label: `Есть версия ${newVersion}…`, click: () => void offerUpdate()})
+  items.push(
+    {type: 'separator'},
+    paired ? {label: 'Окно FediTracker', click: () => appWindow.show()} : {label: 'Подключить…', click: () => appWindow.show()},
+    {label: 'Открыть папку загрузок', click: () => void shell.openPath(settings.get().downloads)},
+    {label: 'Выбрать папку…', click: () => void chooseFolder()},
+    {label: 'Открыть бота', click: () => void shell.openExternal(BOT_URL)},
+    {type: 'separator'},
+    {
+      label: 'Запускать при входе',
+      type: 'checkbox',
+      checked: loginItem.isEnabled(),
+      click: (item) => loginItem.set(item.checked, app.getPath('exe')),
+    }
+  )
+  if (paired) items.push({label: 'Отключить компьютер…', click: () => void confirmDisconnect()})
+  items.push(
+    {label: 'Показать журнал', click: () => shell.showItemInFolder(logFile)},
+    {type: 'separator'},
+    {label: 'Выйти', click: () => app.quit()}
+  )
+  tray.setContextMenu(Menu.buildFromTemplate(items))
+}
+
+/** qBittorrent first: the worker is given its address and password. */
+async function startServices() {
   try {
     await qbittorrent.start()
   } catch (error) {
     qbtState = {status: 'failed', reason: (error as Error).message}
     log(`qBittorrent failed to start: ${(error as Error).message}`)
-    refreshMenu()
+    refresh()
+    return
+  }
+  worker.start()
+}
+
+/** New downloads go to the new folder; the ones already there stay where they are. */
+async function chooseFolder() {
+  const {canceled, filePaths} = await dialog.showOpenDialog({
+    title: 'Куда сохранять загрузки',
+    defaultPath: settings.get().downloads,
+    properties: ['openDirectory', 'createDirectory'],
+  })
+  if (canceled || !filePaths[0]) return
+  settings.set({downloads: filePaths[0]})
+  log(`downloads now go to ${filePaths[0]}`)
+  worker.stop()
+  await qbittorrent.stop()
+  await startServices()
+}
+
+async function confirmDisconnect() {
+  const {response} = await dialog.showMessageBox({
+    type: 'warning',
+    buttons: ['Отключить', 'Отмена'],
+    defaultId: 1,
+    cancelId: 1,
+    message: 'Отключить этот компьютер?',
+    detail:
+      'Бот перестанет отправлять на него загрузки, а все, с кем вы им поделились, потеряют доступ. ' +
+      'Подключить его снова можно из меню FediTracker.',
+  })
+  if (response === 0) worker.send({type: 'disconnect'})
+}
+
+/** A newer release, if there is one: GitHub redirects the latest one to its tag. */
+async function checkForUpdate() {
+  try {
+    const response = await fetch(RELEASES_URL, {redirect: 'manual'})
+    const tag = /\/releases\/tag\/app-v([\w.-]+)$/.exec(response.headers.get('location') ?? '')?.[1]
+    if (tag && tag !== app.getVersion()) {
+      newVersion = tag
+      refresh()
+    }
+  } catch (error) {
+    log(`update check failed: ${(error as Error).message}`)
   }
 }
 
-/** Run by CI on a real Mac: the packed app has to start qBittorrent and answer. */
+/** Installed the same way as the first time: the line goes to the clipboard. */
+async function offerUpdate() {
+  clipboard.writeText(INSTALL_LINE)
+  await dialog.showMessageBox({
+    type: 'info',
+    buttons: ['Хорошо'],
+    message: `Вышла версия ${newVersion}`,
+    detail:
+      'Она ставится той же строкой в Терминале, что и в первый раз. Строка уже скопирована: ' +
+      'откройте Терминал, вставьте её и нажмите Enter. Загрузки при этом не пропадут.',
+  })
+}
+
+/**
+ * Run by CI on a real Mac: the packed app has to start qBittorrent, and the
+ * worker inside it has to get as far as asking the server whose it is.
+ */
 async function runSmokeTest() {
-  const timer = setTimeout(() => {
-    log('SMOKE FAIL: timed out')
-    app.exit(1)
-  }, 120_000)
+  const fail = (reason: string) => {
+    log(`SMOKE FAIL: ${reason}`)
+    worker.stop()
+    void qbittorrent.stop().finally(() => app.exit(1))
+  }
+  const timer = setTimeout(() => fail('timed out'), 120_000)
   try {
     const version = await qbittorrent.start()
     const prefs = await (await qbittorrent.api('/app/preferences')).json()
-    log(`SMOKE OK: qBittorrent ${version}, web interface on ${prefs.web_ui_address}:${prefs.web_ui_port}, downloads to ${prefs.save_path}`)
-    await qbittorrent.stop()
-    clearTimeout(timer)
-    app.exit(0)
+    log(`SMOKE: qBittorrent ${version}, web interface on ${prefs.web_ui_address}:${prefs.web_ui_port}`)
   } catch (error) {
-    log(`SMOKE FAIL: ${(error as Error).message}`)
-    await qbittorrent.stop().catch(() => undefined)
-    app.exit(1)
+    return fail((error as Error).message)
   }
+  worker.start()
+  const waitForWorker = setInterval(() => {
+    if (identity.mode === 'starting') return
+    clearInterval(waitForWorker)
+    clearTimeout(timer)
+    if (identity.mode !== 'unpaired' || !identity.link?.startsWith('https://t.me/')) {
+      return fail(`the worker answered ${JSON.stringify(identity)}`)
+    }
+    log(`SMOKE OK: the worker shows ${identity.link}`)
+    worker.stop()
+    void qbittorrent.stop().finally(() => app.exit(0))
+  }, 500)
 }
 
 if (!smokeTest && !app.requestSingleInstanceLock()) {
   // A second copy would start a second qBittorrent on the same profile.
   app.quit()
 } else {
+  app.on('second-instance', () => appWindow.show())
+
   app.whenReady().then(async () => {
     log(`FediTracker ${app.getVersion()} starting`)
     if (smokeTest) return runSmokeTest()
@@ -114,16 +301,30 @@ if (!smokeTest && !app.requestSingleInstanceLock()) {
     // A menu bar app: no Dock icon and no window to keep it alive.
     app.dock?.hide()
     tray = new Tray(path.join(process.resourcesPath, 'assets', 'trayTemplate.png'))
-    refreshMenu()
-    await startQBittorrent()
+    refresh()
+
+    // After sleep the worker asks for tasks at once rather than at its next
+    // tick, and the torrents find their peers again.
+    powerMonitor.on('resume', () => {
+      log('woke up')
+      worker.send({type: 'poll-now'})
+      qbittorrent
+        .api('/torrents/reannounce', {method: 'POST', body: new URLSearchParams({hashes: 'all'})})
+        .catch(() => undefined)
+    })
+
+    await startServices()
+    void checkForUpdate()
+    setInterval(() => void checkForUpdate(), 12 * 60 * 60 * 1000)
   })
 
   let stopped = false
   app.on('before-quit', (event) => {
     if (stopped) return
-    // qBittorrent is stopped before the app goes, so that it saves the
-    // list of torrents rather than being killed halfway.
+    // qBittorrent is stopped before the app goes, so that it saves the list
+    // of torrents rather than being killed halfway.
     event.preventDefault()
+    worker.stop()
     void qbittorrent.stop().finally(() => {
       stopped = true
       app.quit()
@@ -131,6 +332,6 @@ if (!smokeTest && !app.requestSingleInstanceLock()) {
   })
 
   app.on('window-all-closed', () => {
-    // There are no windows; the app lives in the menu bar.
+    // The app lives in the menu bar; closing the window does not quit it.
   })
 }

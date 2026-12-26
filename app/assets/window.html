@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'">
+<title>FediTracker</title>
+<style>
+  :root { color-scheme: light dark; font: 14px/1.45 -apple-system, BlinkMacSystemFont, sans-serif; }
+  body { margin: 0; padding: 28px 32px; text-align: center; -webkit-user-select: none; }
+  h1 { font-size: 20px; margin: 0 0 6px; }
+  p { margin: 6px 0; color: color-mix(in srgb, CanvasText 70%, transparent); }
+  button { font: inherit; font-weight: 600; padding: 10px 28px; margin: 18px 0 8px; border: 0; border-radius: 8px;
+           background: #3b5bff; color: white; cursor: pointer; }
+  button:hover { background: #2f4be0; }
+  img { width: 176px; height: 176px; margin-top: 12px; border-radius: 6px; background: white; }
+  .problem { margin-top: 18px; color: #d33; }
+  .path { font-family: ui-monospace, Menlo, monospace; font-size: 12px; }
+</style>
+</head>
+<body>
+  <section id="starting"><h1>FediTracker запускается…</h1></section>
+
+  <section id="pair" hidden>
+    <h1>Подключите этот Мак</h1>
+    <p>Кнопка откроет бота в Telegram. Там нажмите «Запустить».</p>
+    <button id="connect">Подключить</button>
+    <p>Или отсканируйте телефоном:</p>
+    <img id="qr" alt="">
+  </section>
+
+  <section id="paired" hidden>
+    <h1>✅ <span id="worker"></span> подключён</h1>
+    <p>Аккаунт: <b id="owner"></b></p>
+    <p>Загрузки сохраняются в<br><span class="path" id="downloads"></span></p>
+    <button id="open-bot">Открыть бота</button>
+    <p>Не ваш аккаунт? «Отключить компьютер» в меню FediTracker.</p>
+  </section>
+
+  <p class="problem" id="problem" hidden></p>
+  <script src="../dist/renderer.js"></script>
+</body>
+</html>
