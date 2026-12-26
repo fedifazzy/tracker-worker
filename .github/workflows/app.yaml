@@ -30,11 +30,18 @@ env:
   QT_VERSION: '6.12.1'
 
 jobs:
-  qbittorrent:
-    name: qbittorrent-nox
+  # One job: Macs on Apple Silicon are scarce on GitHub's side, and every job
+  # waits for one of its own. qBittorrent comes from the cache in seconds.
+  app:
+    name: FediTracker.app
     runs-on: macos-15
-    timeout-minutes: 90
+    timeout-minutes: 120
+    permissions:
+      contents: write
     steps:
+      # First: checkout empties the workspace, and the build below lands there.
+      - uses: actions/checkout@v7
+
       - name: Restore an earlier build
         id: cache
         uses: actions/cache@v6
@@ -111,45 +118,12 @@ jobs:
           du -sh qbittorrent-nox.app
           tar -cf "$GITHUB_WORKSPACE/qbittorrent-nox.tar" qbittorrent-nox.app
 
-      - uses: actions/upload-artifact@v7
-        with:
-          name: qbittorrent-nox
-          path: qbittorrent-nox.tar
-
-      # The logs of a run are not readable without a token, but its
-      # annotations are: the end of whatever failed goes there.
-      - name: Show what failed
-        if: failure()
-        working-directory: .
-        run: |
-          for log in "$RUNNER_TEMP"/*.log; do
-            [ -f "$log" ] || continue
-            body=$(tail -n 80 "$log" | python3 -c 'import sys; print(sys.stdin.read().replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A"), end="")')
-            echo "::error title=$(basename "$log")::$body"
-          done
-
-  app:
-    name: FediTracker.app
-    needs: qbittorrent
-    runs-on: macos-15
-    timeout-minutes: 30
-    permissions:
-      contents: write
-    defaults:
-      run:
-        working-directory: app
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: actions/download-artifact@v8
-        with:
-          name: qbittorrent-nox
-          path: app
 
       - name: Unpack qBittorrent
+        working-directory: app
         run: |
           mkdir -p resources
-          tar -xf qbittorrent-nox.tar -C resources
+          tar -xf ../qbittorrent-nox.tar -C resources
 
       - uses: actions/setup-node@v7
         with:
@@ -160,6 +134,7 @@ jobs:
             app/package-lock.json
 
       - name: Build
+        working-directory: app
         run: |
           exec > >(tee -a "$RUNNER_TEMP/app.log") 2>&1
           # The worker inside the app is built from ../src with the worker's packages.
@@ -172,6 +147,7 @@ jobs:
       # Unpacked the way install.sh does it, and started on a real Mac: the
       # app has to start its qBittorrent and get an answer from it.
       - name: Try the packed app
+        working-directory: app
         run: |
           exec > >(tee -a "$RUNNER_TEMP/smoke-test.log") 2>&1
           try="$RUNNER_TEMP/try"
@@ -191,6 +167,7 @@ jobs:
 
       # qBittorrent is GPL, so its source goes out with every release.
       - name: Publish the release
+        working-directory: app
         if: startsWith(github.ref, 'refs/tags/app-v')
         env:
           GH_TOKEN: ${{ github.token }}
