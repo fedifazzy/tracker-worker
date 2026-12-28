@@ -144,7 +144,7 @@ export class WorkerIdentity {
   }
 
   /**
-   * «Отключить компьютер» in the app: the server forgets the key and tells
+   * "Disconnect this Mac" in the app: the server forgets the key and tells
    * the owner, and the worker goes back to showing its link.
    */
   async disconnect(): Promise<void> {
