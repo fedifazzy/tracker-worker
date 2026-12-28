@@ -6,6 +6,7 @@ declare global {
       onState(callback: (state: WindowState) => void): void
       connect(): void
       openBot(): void
+      openMain(): void
     }
   }
 }
@@ -29,4 +30,5 @@ function render(state: WindowState) {
 
 $('connect').addEventListener('click', () => window.feditracker.connect())
 $('open-bot').addEventListener('click', () => window.feditracker.openBot())
+$('open-main').addEventListener('click', () => window.feditracker.openMain())
 window.feditracker.onState(render)

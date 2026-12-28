@@ -12,6 +12,8 @@
   button { font: inherit; font-weight: 600; padding: 10px 28px; margin: 18px 0 8px; border: 0; border-radius: 8px;
            background: #3b5bff; color: white; cursor: pointer; }
   button:hover { background: #2f4be0; }
+  button.secondary { display: block; margin: 0 auto 8px; padding: 4px 8px; background: none; color: #3b5bff; font-weight: 400; }
+  button.secondary:hover { background: none; text-decoration: underline; }
   img { width: 176px; height: 176px; margin-top: 12px; border-radius: 6px; background: white; }
   .problem { margin-top: 18px; color: #d33; }
   .path { font-family: ui-monospace, Menlo, monospace; font-size: 12px; }
@@ -32,7 +34,8 @@
     <h1>✅ <span id="worker"></span> is connected</h1>
     <p>Account: <b id="owner"></b></p>
     <p>Downloads are saved to<br><span class="path" id="downloads"></span></p>
-    <button id="open-bot">Open the bot</button>
+    <button id="open-main">Search and download</button>
+    <button id="open-bot" class="secondary">Open the bot</button>
     <p>Not your account? Choose “Disconnect this Mac” in the feditracker menu.</p>
   </section>
 

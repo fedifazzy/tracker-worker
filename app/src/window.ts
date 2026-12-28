@@ -6,6 +6,7 @@ type Options = {
   preload: string
   onConnect: () => void
   onOpenBot: () => void
+  onOpenMain: () => void
 }
 
 /** The one window: how to connect the computer, and whose it is once it is. */
@@ -16,6 +17,7 @@ export class AppWindow {
   constructor(private readonly options: Options) {
     ipcMain.on('connect', () => options.onConnect())
     ipcMain.on('open-bot', () => options.onOpenBot())
+    ipcMain.on('open-main', () => options.onOpenMain())
   }
 
   show(): void {
@@ -46,6 +48,10 @@ export class AppWindow {
       window.focus()
     })
     void window.loadFile(this.options.html)
+  }
+
+  close(): void {
+    this.window?.close()
   }
 
   update(state: WindowState): void {

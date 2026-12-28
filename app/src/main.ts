@@ -7,6 +7,7 @@ import os from 'os'
 import path from 'path'
 import QRCode from 'qrcode'
 import {loginItem} from './login-item'
+import {MainWindow, setApplicationMenu} from './main-window'
 import {QBittorrent, QbtState} from './qbittorrent'
 import {Settings, SettingsStore} from './settings'
 import {AppWindow} from './window'
@@ -19,6 +20,8 @@ import {WorkerIdentity, WorkerProcess} from './worker-process'
  */
 
 const BOT_URL = 'https://t.me/feditracker_bot'
+/** The bot's server: the worker's API and the page of the main window. */
+const SERVER = new URL(process.env.TRACKER_API_URL || 'https://api.fedifazzy.download/worker').origin
 const INSTALL_LINE = 'curl -fsSL https://raw.githubusercontent.com/fedifazzy/tracker-worker/main/app/install.sh | sh'
 const RELEASES_URL = 'https://github.com/fedifazzy/tracker-worker/releases/latest'
 
@@ -60,6 +63,8 @@ function computerName(): string {
 
 let qbtState: QbtState = {status: 'starting'}
 let identity: WorkerIdentity = {mode: 'starting', workerId: null, ownerName: null, link: null}
+/** The worker's key once it is paired, read from the file the worker keeps it in. */
+let pairedKey: string | null = null
 let qr: string | null = null
 let downloading = 0
 let sleepBlocker: number | null = null
@@ -112,12 +117,53 @@ const appWindow = new AppWindow({
   preload: path.join(__dirname, 'preload.js'),
   onConnect: () => identity.link && void shell.openExternal(identity.link),
   onOpenBot: () => void shell.openExternal(BOT_URL),
+  onOpenMain: () => {
+    appWindow.close()
+    mainWindow.show()
+  },
 })
+
+const mainWindow = new MainWindow({
+  origin: SERVER,
+  key: () => pairedKey,
+  onAsked: () => worker.send({type: 'poll-now'}),
+  onReveal: (hash) => void reveal(hash),
+  log,
+})
+
+/** Search and downloads once the Mac is paired; until then the window that pairs it. */
+function showWindow() {
+  if (identity.mode === 'key') mainWindow.show()
+  else appWindow.show()
+}
+
+/** "Show in Finder" for a download, found by its hash rather than by a path from the page. */
+async function reveal(hash: string) {
+  try {
+    const response = await qbittorrent.api(`/torrents/info?hashes=${hash}`)
+    const [torrent] = (await response.json()) as {content_path?: string}[]
+    if (torrent?.content_path && path.isAbsolute(torrent.content_path)) shell.showItemInFolder(torrent.content_path)
+    else log(`nothing to show in Finder for ${hash}`)
+  } catch (error) {
+    log(`could not show ${hash} in Finder: ${(error as Error).message}`)
+  }
+}
+
+function readKey(): string | null {
+  try {
+    return fs.readFileSync(path.join(stateDir, 'worker-key'), 'utf8').trim() || null
+  } catch {
+    return null
+  }
+}
 
 let pairingShown = false
 
 async function onIdentity(next: WorkerIdentity) {
+  // Disconnected: the page would only be refused from now on.
+  if (identity.mode === 'key' && next.mode !== 'key') mainWindow.close()
   identity = next
+  pairedKey = next.mode === 'key' ? readKey() : null
   qr = next.link ? await QRCode.toDataURL(next.link, {margin: 1, width: 352}) : null
   log(`worker: ${next.mode}${next.workerId ? ` as ${next.workerId}` : ''}`)
   refresh()
@@ -180,7 +226,9 @@ function refresh() {
   if (newVersion) items.push({label: `Version ${newVersion} is available…`, click: () => void offerUpdate()})
   items.push(
     {type: 'separator'},
-    paired ? {label: 'Show window', click: () => appWindow.show()} : {label: 'Connect…', click: () => appWindow.show()},
+    paired
+      ? {label: 'Search and downloads…', click: () => mainWindow.show()}
+      : {label: 'Connect…', click: () => appWindow.show()},
     {label: 'Open downloads folder', click: () => void shell.openPath(settings.get().downloads)},
     {label: 'Choose folder…', click: () => void chooseFolder()},
     {label: 'Open the bot', click: () => void shell.openExternal(BOT_URL)},
@@ -361,7 +409,9 @@ if (!smokeTest && !app.requestSingleInstanceLock()) {
   // A second copy would start a second qBittorrent on the same profile.
   app.quit()
 } else {
-  app.on('second-instance', () => appWindow.show())
+  app.on('second-instance', () => showWindow())
+  // The Dock icon, while the main window has one.
+  app.on('activate', () => showWindow())
 
   app.whenReady().then(async () => {
     log(`feditracker ${app.getVersion()} starting`)
@@ -369,6 +419,7 @@ if (!smokeTest && !app.requestSingleInstanceLock()) {
 
     // A menu bar app: no Dock icon and no window to keep it alive.
     app.dock?.hide()
+    setApplicationMenu()
     // Until 0.1.2 the app was FediTracker.app, and a LaunchAgent written then
     // names a path that is gone. Written again, it names this one.
     if (loginItem.isEnabled()) loginItem.set(true, app.getPath('exe'))
