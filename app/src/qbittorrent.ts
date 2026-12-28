@@ -96,7 +96,7 @@ export class QBittorrent {
       log(`qbittorrent exited: code ${code}, signal ${signal}`)
       this.child = null
       fs.rmSync(this.pidFile, {force: true})
-      if (!this.stopping) onState({status: 'failed', reason: `остановился (код ${code ?? signal})`})
+      if (!this.stopping) onState({status: 'failed', reason: `it stopped (${signal ?? `code ${code}`})`})
     })
 
     const version = await this.waitForApi()

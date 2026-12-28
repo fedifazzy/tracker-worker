@@ -19,12 +19,12 @@ function render(state: WindowState) {
   $('starting').hidden = state.mode !== 'starting'
 
   $('worker').textContent = state.workerId ?? ''
-  $('owner').textContent = state.ownerName ?? 'неизвестно'
+  $('owner').textContent = state.ownerName ?? 'unknown'
   $('downloads').textContent = state.downloads
   ;($('qr') as HTMLImageElement).src = state.qr ?? ''
 
   $('problem').hidden = !state.problem
-  $('problem').textContent = state.problem ? `qBittorrent не работает: ${state.problem}` : ''
+  $('problem').textContent = state.problem ? `qBittorrent is not running: ${state.problem}` : ''
 }
 
 $('connect').addEventListener('click', () => window.feditracker.connect())

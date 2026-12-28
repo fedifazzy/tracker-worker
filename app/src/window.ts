@@ -32,7 +32,7 @@ export class AppWindow {
       resizable: false,
       fullscreenable: false,
       minimizable: false,
-      title: 'FediTracker',
+      title: 'feditracker',
       show: false,
       webPreferences: {preload: this.options.preload, sandbox: true, contextIsolation: true},
     })

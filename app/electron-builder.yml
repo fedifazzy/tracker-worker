@@ -1,6 +1,6 @@
 appId: download.fedifazzy.feditracker
-productName: FediTracker
-artifactName: FediTracker-${arch}.${ext}
+productName: feditracker
+artifactName: feditracker-${arch}.${ext}
 directories:
   output: release
 files:
@@ -18,6 +18,10 @@ extraResources:
 # copied with ditto, which keeps the symlinks inside Qt's frameworks, and the
 # app is signed there too, with everything in it.
 afterPack: scripts/after-pack.js
+# English only. With every language in the bundle, macOS shows the buttons of
+# its own dialogs, the folder picker's for one, in the language of the Mac.
+electronLanguages:
+  - en
 mac:
   target:
     - target: zip
@@ -35,5 +39,6 @@ mac:
   extendInfo:
     # A menu bar app: no Dock icon.
     LSUIElement: true
+    CFBundleDevelopmentRegion: en
     # No App Nap: a download must not be slowed down because no window is open.
     NSAppSleepDisabled: true

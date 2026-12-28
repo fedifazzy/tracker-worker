@@ -1,6 +1,6 @@
 name: macOS app
 
-# FediTracker.app: qBittorrent without a window, built the way its authors
+# feditracker.app: qBittorrent without a window, built the way its authors
 # build it for macOS (.github/workflows/ci_macos.yaml in their repository),
 # and the Electron app around it. A tag app-v* publishes the result as a
 # release, which is what app/install.sh downloads.
@@ -38,7 +38,7 @@ jobs:
   # One job: Macs on Apple Silicon are scarce on GitHub's side, and every job
   # waits for one of its own. qBittorrent comes from the cache in seconds.
   app:
-    name: FediTracker.app
+    name: feditracker.app
     # What is built here says MACOS_MIN as the oldest macOS it runs on,
     # OpenSSL included, which is why OpenSSL is built here rather than taken
     # from Homebrew. macos-26 rather than macos-15: GitHub kept dropping jobs
@@ -186,18 +186,18 @@ jobs:
           exec > >(tee -a "$RUNNER_TEMP/smoke-test.log") 2>&1
           try="$RUNNER_TEMP/try"
           rm -rf "$try" && mkdir "$try"
-          ditto -x -k release/FediTracker-arm64.zip "$try"
-          codesign --verify --deep --strict "$try/FediTracker.app"
-          "$try/FediTracker.app/Contents/MacOS/FediTracker" --smoke-test
+          ditto -x -k release/feditracker-arm64.zip "$try"
+          codesign --verify --deep --strict "$try/feditracker.app"
+          "$try/feditracker.app/Contents/MacOS/feditracker" --smoke-test
           # As an annotation too: annotations can be read without a token.
-          sizes="app $(du -sh "$try/FediTracker.app" | cut -f1), qBittorrent inside it $(du -sh "$try/FediTracker.app/Contents/Resources/qbittorrent-nox.app" | cut -f1), zip $(du -sh release/FediTracker-arm64.zip | cut -f1)"
+          sizes="app $(du -sh "$try/feditracker.app" | cut -f1), qBittorrent inside it $(du -sh "$try/feditracker.app/Contents/Resources/qbittorrent-nox.app" | cut -f1), zip $(du -sh release/feditracker-arm64.zip | cut -f1)"
           echo "::notice title=Sizes::$sizes"
           echo "### Sizes: $sizes" >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@v7
         with:
-          name: FediTracker-arm64
-          path: app/release/FediTracker-arm64.zip
+          name: feditracker-arm64
+          path: app/release/feditracker-arm64.zip
 
       # qBittorrent is GPL, so its source goes out with every release.
       - name: Publish the release
@@ -209,15 +209,16 @@ jobs:
           curl -fL -o "qBittorrent-$QBT_VERSION-source.tar.gz" \
             "https://github.com/qbittorrent/qBittorrent/archive/refs/tags/release-$QBT_VERSION.tar.gz"
           cat > notes.md <<NOTES
-          Ставится одной строкой в Терминале:
+          Install it with one line in Terminal:
 
               curl -fsSL https://raw.githubusercontent.com/fedifazzy/tracker-worker/main/app/install.sh | sh
 
-          Для маков на Apple Silicon. Внутри qBittorrent $QBT_VERSION (GPL-2.0-or-later, исходники приложены),
-          libtorrent $LIBTORRENT_VERSION и Qt $QT_VERSION (LGPL-3.0, https://download.qt.io/archive/qt/).
+          For Macs with Apple Silicon and macOS 14.4 or later. Inside are qBittorrent $QBT_VERSION
+          (GPL-2.0-or-later, its source is attached), libtorrent $LIBTORRENT_VERSION and Qt $QT_VERSION
+          (LGPL-3.0, https://download.qt.io/archive/qt/).
           NOTES
-          gh release create "$GITHUB_REF_NAME" release/FediTracker-arm64.zip "qBittorrent-$QBT_VERSION-source.tar.gz" \
-            --title "FediTracker ${GITHUB_REF_NAME#app-v} для macOS" --notes-file notes.md
+          gh release create "$GITHUB_REF_NAME" release/feditracker-arm64.zip "qBittorrent-$QBT_VERSION-source.tar.gz" \
+            --title "feditracker ${GITHUB_REF_NAME#app-v} for macOS" --notes-file notes.md
 
       # The logs of a run are not readable without a token, but its
       # annotations are: the end of whatever failed goes there.

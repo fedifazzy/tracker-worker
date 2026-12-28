@@ -12,7 +12,7 @@ import type {WindowState} from './window-state'
 import {WorkerIdentity, WorkerProcess} from './worker-process'
 
 /**
- * FediTracker in the menu bar: qBittorrent, the worker that takes downloads
+ * feditracker in the menu bar: qBittorrent, the worker that takes downloads
  * from the bot, and a window to connect the computer to Telegram.
  */
 
@@ -20,8 +20,10 @@ const BOT_URL = 'https://t.me/feditracker_bot'
 const INSTALL_LINE = 'curl -fsSL https://raw.githubusercontent.com/fedifazzy/tracker-worker/main/app/install.sh | sh'
 const RELEASES_URL = 'https://github.com/fedifazzy/tracker-worker/releases/latest'
 
-// Everything of ours in one lowercase folder, Chromium's files included.
+// Everything of ours in one folder, Chromium's files included.
 app.setPath('userData', path.join(app.getPath('appData'), 'feditracker'))
+// English throughout, whatever language the Mac is set to.
+app.commandLine.appendSwitch('lang', 'en-US')
 
 const smokeTest = process.argv.includes('--smoke-test')
 const stateDir = app.getPath('userData')
@@ -127,16 +129,16 @@ function onActivity(count: number) {
 }
 
 function statusLine(): string {
-  if (qbtState.status === 'failed') return `qBittorrent не работает: ${qbtState.reason}`
+  if (qbtState.status === 'failed') return `qBittorrent is not running: ${qbtState.reason}`
   switch (identity.mode) {
     case 'starting':
-      return 'Запускается…'
+      return 'Starting…'
     case 'key':
-      return identity.ownerName ? `Подключён: ${identity.workerId}, ${identity.ownerName}` : `Подключён: ${identity.workerId}`
+      return identity.ownerName ? `Connected: ${identity.workerId}, ${identity.ownerName}` : `Connected: ${identity.workerId}`
     case 'legacy':
-      return `Работает по-старому: ${identity.workerId}`
+      return `Working the old way: ${identity.workerId}`
     case 'unpaired':
-      return 'Не подключён'
+      return 'Not connected'
   }
 }
 
@@ -155,34 +157,34 @@ function windowState(): WindowState {
 function refresh() {
   appWindow.update(windowState())
   if (!tray) return
-  tray.setToolTip(`FediTracker — ${statusLine()}`)
+  tray.setToolTip(`feditracker — ${statusLine()}`)
 
   const paired = identity.mode === 'key'
   const items: MenuItemConstructorOptions[] = [
-    {label: `FediTracker ${app.getVersion()}`, enabled: false},
+    {label: `feditracker ${app.getVersion()}`, enabled: false},
     {label: statusLine(), enabled: false},
   ]
-  if (downloading > 0) items.push({label: `Качается: ${downloading}`, enabled: false})
-  if (newVersion) items.push({label: `Есть версия ${newVersion}…`, click: () => void offerUpdate()})
+  if (downloading > 0) items.push({label: `Downloading: ${downloading}`, enabled: false})
+  if (newVersion) items.push({label: `Version ${newVersion} is available…`, click: () => void offerUpdate()})
   items.push(
     {type: 'separator'},
-    paired ? {label: 'Окно FediTracker', click: () => appWindow.show()} : {label: 'Подключить…', click: () => appWindow.show()},
-    {label: 'Открыть папку загрузок', click: () => void shell.openPath(settings.get().downloads)},
-    {label: 'Выбрать папку…', click: () => void chooseFolder()},
-    {label: 'Открыть бота', click: () => void shell.openExternal(BOT_URL)},
+    paired ? {label: 'Show window', click: () => appWindow.show()} : {label: 'Connect…', click: () => appWindow.show()},
+    {label: 'Open downloads folder', click: () => void shell.openPath(settings.get().downloads)},
+    {label: 'Choose folder…', click: () => void chooseFolder()},
+    {label: 'Open the bot', click: () => void shell.openExternal(BOT_URL)},
     {type: 'separator'},
     {
-      label: 'Запускать при входе',
+      label: 'Start at login',
       type: 'checkbox',
       checked: loginItem.isEnabled(),
       click: (item) => loginItem.set(item.checked, app.getPath('exe')),
     }
   )
-  if (paired) items.push({label: 'Отключить компьютер…', click: () => void confirmDisconnect()})
+  if (paired) items.push({label: 'Disconnect this Mac…', click: () => void confirmDisconnect()})
   items.push(
-    {label: 'Показать журнал', click: () => shell.showItemInFolder(logFile)},
+    {label: 'Show log', click: () => shell.showItemInFolder(logFile)},
     {type: 'separator'},
-    {label: 'Выйти', click: () => app.quit()}
+    {label: 'Quit', click: () => app.quit()}
   )
   tray.setContextMenu(Menu.buildFromTemplate(items))
 }
@@ -203,7 +205,7 @@ async function startServices() {
 /** New downloads go to the new folder; the ones already there stay where they are. */
 async function chooseFolder() {
   const {canceled, filePaths} = await dialog.showOpenDialog({
-    title: 'Куда сохранять загрузки',
+    title: 'Where to save downloads',
     defaultPath: settings.get().downloads,
     properties: ['openDirectory', 'createDirectory'],
   })
@@ -218,13 +220,13 @@ async function chooseFolder() {
 async function confirmDisconnect() {
   const {response} = await dialog.showMessageBox({
     type: 'warning',
-    buttons: ['Отключить', 'Отмена'],
+    buttons: ['Disconnect', 'Cancel'],
     defaultId: 1,
     cancelId: 1,
-    message: 'Отключить этот компьютер?',
+    message: 'Disconnect this Mac?',
     detail:
-      'Бот перестанет отправлять на него загрузки, а все, с кем вы им поделились, потеряют доступ. ' +
-      'Подключить его снова можно из меню FediTracker.',
+      'The bot will stop sending downloads to it, and everyone you shared it with will lose access. ' +
+      'You can connect it again from the feditracker menu.',
   })
   if (response === 0) worker.send({type: 'disconnect'})
 }
@@ -248,11 +250,11 @@ async function offerUpdate() {
   clipboard.writeText(INSTALL_LINE)
   await dialog.showMessageBox({
     type: 'info',
-    buttons: ['Хорошо'],
-    message: `Вышла версия ${newVersion}`,
+    buttons: ['OK'],
+    message: `Version ${newVersion} is out`,
     detail:
-      'Она ставится той же строкой в Терминале, что и в первый раз. Строка уже скопирована: ' +
-      'откройте Терминал, вставьте её и нажмите Enter. Загрузки при этом не пропадут.',
+      'It installs with the same line in Terminal as the first time, and the line is already copied: ' +
+      'open Terminal, paste it and press Return. Your downloads stay where they are.',
   })
 }
 
@@ -295,11 +297,14 @@ if (!smokeTest && !app.requestSingleInstanceLock()) {
   app.on('second-instance', () => appWindow.show())
 
   app.whenReady().then(async () => {
-    log(`FediTracker ${app.getVersion()} starting`)
+    log(`feditracker ${app.getVersion()} starting`)
     if (smokeTest) return runSmokeTest()
 
     // A menu bar app: no Dock icon and no window to keep it alive.
     app.dock?.hide()
+    // Until 0.1.2 the app was FediTracker.app, and a LaunchAgent written then
+    // names a path that is gone. Written again, it names this one.
+    if (loginItem.isEnabled()) loginItem.set(true, app.getPath('exe'))
     tray = new Tray(path.join(process.resourcesPath, 'assets', 'trayTemplate.png'))
     refresh()
 

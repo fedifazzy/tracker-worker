@@ -10,10 +10,10 @@ const xml = (text: string) =>
   text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 
 /**
- * «Запускать при входе» as a LaunchAgent. Electron's openAtLogin goes through
+ * "Start at login" as a LaunchAgent. Electron's openAtLogin goes through
  * a login item, which macOS may quietly ignore for an app that is not
  * notarized; launchd starts whatever its plist names. AssociatedBundleIdentifiers
- * makes System Settings show it as FediTracker rather than as a bare path.
+ * makes System Settings show it as feditracker rather than as a bare path.
  */
 export const loginItem = {
   isEnabled(): boolean {

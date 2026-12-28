@@ -35,7 +35,7 @@ export class WorkerProcess {
   start(): void {
     this.stopping = false
     const {script, env, log, onIdentity, onActivity} = this.options
-    const child = utilityProcess.fork(script, [], {env: env(), stdio: 'pipe', serviceName: 'FediTracker worker'})
+    const child = utilityProcess.fork(script, [], {env: env(), stdio: 'pipe', serviceName: 'feditracker worker'})
     this.child = child
     const startedAt = Date.now()
 
