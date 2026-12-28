@@ -35,15 +35,21 @@ env:
   OPENSSL_SHA256: '809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03'
 
 jobs:
-  # One job: Macs on Apple Silicon are scarce on GitHub's side, and every job
-  # waits for one of its own. qBittorrent comes from the cache in seconds.
+  # Macs on Apple Silicon are scarce on GitHub's side: a job that waits a
+  # quarter of an hour for one is dropped, and on 2026-12-28 three releases in
+  # a row were. So the same job asks for two kinds of Mac at once, and the
+  # first to finish publishes. qBittorrent comes from the cache in seconds.
   app:
-    name: feditracker.app
+    name: feditracker.app on ${{ matrix.runner }}
+    strategy:
+      # A job that never got a Mac must not cancel the one that did.
+      fail-fast: false
+      matrix:
+        runner: [macos-26, macos-15]
     # What is built here says MACOS_MIN as the oldest macOS it runs on,
     # OpenSSL included, which is why OpenSSL is built here rather than taken
-    # from Homebrew. macos-26 rather than macos-15: GitHub kept dropping jobs
-    # that waited a quarter of an hour for a macos-15 machine.
-    runs-on: macos-26
+    # from Homebrew.
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 120
     permissions:
       contents: write
@@ -199,7 +205,7 @@ jobs:
 
       - uses: actions/upload-artifact@v7
         with:
-          name: feditracker-arm64
+          name: feditracker-arm64-${{ matrix.runner }}
           path: app/release/feditracker-arm64.zip
 
       # qBittorrent is GPL, so its source goes out with every release.
@@ -209,6 +215,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # The other job may have published it already.
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            echo "::notice title=Release::$GITHUB_REF_NAME was published by the other job"
+            exit 0
+          fi
           curl -fL -o "qBittorrent-$QBT_VERSION-source.tar.gz" \
             "https://github.com/qbittorrent/qBittorrent/archive/refs/tags/release-$QBT_VERSION.tar.gz"
           cat > notes.md <<NOTES
