@@ -37,8 +37,31 @@ type Cancelled = {value: boolean}
 
 export class StreamServer {
   private server?: http.Server
+  /** Who is waiting for a player to ask for a file, by hash and file index. */
+  private readonly waiting = new Map<string, Array<() => void>>()
 
   constructor(private readonly source: PieceSource) {}
+
+  /**
+   * Resolves true once a player asks for this file, or false after timeoutMs.
+   * A renderer that accepts Play and then never asks has not played anything,
+   * whatever its answer said.
+   */
+  waitForRequest(hash: string, fileIndex: number, timeoutMs: number): Promise<boolean> {
+    const key = `${hash}/${fileIndex}`
+    return new Promise((resolve) => {
+      const done = () => {
+        clearTimeout(timer)
+        resolve(true)
+      }
+      const timer = setTimeout(() => {
+        const list = this.waiting.get(key) ?? []
+        this.waiting.set(key, list.filter((waiter) => waiter !== done))
+        resolve(false)
+      }, timeoutMs)
+      this.waiting.set(key, [...(this.waiting.get(key) ?? []), done])
+    })
+  }
 
   listen(port: number): http.Server {
     this.server = http.createServer((req, res) => {
@@ -77,6 +100,13 @@ export class StreamServer {
       res.writeHead(404)
       res.end()
       return
+    }
+
+    const key = `${target.hash}/${target.fileIndex}`
+    const waiters = this.waiting.get(key)
+    if (waiters) {
+      this.waiting.delete(key)
+      for (const waiter of waiters) waiter()
     }
 
     const loc = await this.source.locate(target.hash, target.fileIndex)

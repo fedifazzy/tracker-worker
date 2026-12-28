@@ -189,6 +189,9 @@ jobs:
           ditto -x -k release/feditracker-arm64.zip "$try"
           codesign --verify --deep --strict "$try/feditracker.app"
           "$try/feditracker.app/Contents/MacOS/feditracker" --smoke-test
+          # Not Electron's, which every Electron app shares (see app/scripts/macho-uuid.js).
+          uuid=$(otool -l "$try/feditracker.app/Contents/MacOS/feditracker" | awk '/cmd LC_UUID/ {getline; getline; print $2}')
+          echo "::notice title=UUID::main executable $uuid"
           # As an annotation too: annotations can be read without a token.
           sizes="app $(du -sh "$try/feditracker.app" | cut -f1), qBittorrent inside it $(du -sh "$try/feditracker.app/Contents/Resources/qbittorrent-nox.app" | cut -f1), zip $(du -sh release/feditracker-arm64.zip | cut -f1)"
           echo "::notice title=Sizes::$sizes"

@@ -141,7 +141,15 @@ export type Task =
  * Why a task failed, as a code the server has a phrase for. The message
  * stays in the worker's log; the server never shows it to anyone.
  */
-export type TaskErrorCode = 'no_folder' | 'no_space' | 'fat32' | 'no_peers' | 'failed'
+export type TaskErrorCode =
+  | 'no_folder'
+  | 'no_space'
+  | 'fat32'
+  | 'no_peers'
+  | 'no_tv'
+  | 'tv_unreachable'
+  | 'tv_no_request'
+  | 'failed'
 
 export class TaskError extends Error {
   constructor(readonly code: TaskErrorCode, message?: string) {

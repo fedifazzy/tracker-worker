@@ -2,7 +2,7 @@ import fs from 'fs'
 import http from 'http'
 import os from 'os'
 import path from 'path'
-import {afterEach, describe, expect, it} from 'vitest'
+import {afterEach, describe, expect, it, vi} from 'vitest'
 import {FileLocation, PieceSource, availableFrom, parseBitfield} from './piece-map'
 import {StreamServer, parseRange} from './stream-server'
 
@@ -177,5 +177,21 @@ describe('StreamServer', () => {
 
     expect(res.status).toBe(416)
     expect(res.headers['content-range']).toBe(`bytes */${SIZE}`)
+  })
+})
+
+describe('StreamServer.waitForRequest', () => {
+  it('resolves once the player asks for that file, and false when it never does', async () => {
+    vi.useFakeTimers()
+    const server = new StreamServer({locate: vi.fn(), available: vi.fn()} as never)
+
+    const asked = server.waitForRequest('h', 0, 20_000)
+    const ignored = server.waitForRequest('h', 1, 20_000)
+    ;(server as unknown as {waiting: Map<string, Array<() => void>>}).waiting.get('h/0')?.forEach((waiter) => waiter())
+    await vi.advanceTimersByTimeAsync(20_000)
+
+    expect(await asked).toBe(true)
+    expect(await ignored).toBe(false)
+    vi.useRealTimers()
   })
 })

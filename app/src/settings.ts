@@ -4,6 +4,8 @@ import path from 'path'
 export type Settings = {
   /** Where new downloads go. Changing it leaves earlier ones where they are. */
   downloads: string
+  /** The television films are played on, as the search found it. */
+  tv: {name: string; location: string; udn: string} | null
 }
 
 /** A small JSON file next to the app's other state. */

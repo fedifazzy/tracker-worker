@@ -124,6 +124,15 @@ export class QBittorrent {
     return response
   }
 
+  /** Changes settings through the web interface, which takes effect at once. */
+  async setPreferences(preferences: Record<string, unknown>): Promise<void> {
+    const response = await this.api('/app/setPreferences', {
+      method: 'POST',
+      body: new URLSearchParams({json: JSON.stringify(preferences)}),
+    })
+    if (!response.ok) throw new Error(`setPreferences refused: ${response.status}`)
+  }
+
   private get pidFile(): string {
     return path.join(this.options.stateDir, 'qbittorrent.pid')
   }

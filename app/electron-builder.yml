@@ -40,5 +40,7 @@ mac:
     # A menu bar app: no Dock icon.
     LSUIElement: true
     CFBundleDevelopmentRegion: en
+    # Shown when macOS 15 and later ask whether the app may use the local network.
+    NSLocalNetworkUsageDescription: feditracker finds your TV on the local network and plays your downloads on it.
     # No App Nap: a download must not be slowed down because no window is open.
     NSAppSleepDisabled: true

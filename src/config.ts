@@ -35,6 +35,8 @@ class AppConfig {
     'SEQUENTIAL_DOWNLOAD',
     'STREAM_HOST',
     'DLNA_RENDERER_URL',
+    // The renderer's identity, so that it can be found again when its address moves.
+    'DLNA_RENDERER_UDN',
   ] as const
 
   private readonly envPath = path.resolve(__dirname, '../.env')

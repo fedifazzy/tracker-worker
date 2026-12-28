@@ -1,4 +1,6 @@
 import {app, clipboard, dialog, Menu, MenuItemConstructorOptions, powerMonitor, powerSaveBlocker, shell, Tray} from 'electron'
+import {findRenderers} from '../../src/services/ssdp'
+import {freePort} from './qbittorrent'
 import {execFileSync} from 'child_process'
 import fs from 'fs'
 import os from 'os'
@@ -6,7 +8,7 @@ import path from 'path'
 import QRCode from 'qrcode'
 import {loginItem} from './login-item'
 import {QBittorrent, QbtState} from './qbittorrent'
-import {SettingsStore} from './settings'
+import {Settings, SettingsStore} from './settings'
 import {AppWindow} from './window'
 import type {WindowState} from './window-state'
 import {WorkerIdentity, WorkerProcess} from './worker-process'
@@ -30,7 +32,11 @@ const stateDir = app.getPath('userData')
 const logFile = path.join(app.getPath('logs'), 'app.log')
 const settings = new SettingsStore(path.join(stateDir, 'settings.json'), {
   downloads: path.join(os.homedir(), 'feditracker'),
+  tv: null,
 })
+
+/** Where the worker serves films to the television; chosen when the app starts. */
+let streamPort = 0
 
 function log(line: string) {
   const stamped = `${new Date().toISOString()} ${line}`
@@ -89,6 +95,12 @@ const worker = new WorkerProcess({
     DOWNLOADS_DIR: settings.get().downloads,
     WORKER_NAME: computerName(),
     BUILD_SHA: app.getVersion(),
+    // The television: the worker serves it the film from this Mac, on the
+    // address of this Mac on the television's own network.
+    STREAM_PORT: String(streamPort),
+    STREAM_HOST: 'auto',
+    DLNA_RENDERER_URL: settings.get().tv?.location ?? '',
+    DLNA_RENDERER_UDN: settings.get().tv?.udn ?? '',
   }),
   log,
   onIdentity: (next) => void onIdentity(next),
@@ -172,6 +184,13 @@ function refresh() {
     {label: 'Open downloads folder', click: () => void shell.openPath(settings.get().downloads)},
     {label: 'Choose folder…', click: () => void chooseFolder()},
     {label: 'Open the bot', click: () => void shell.openExternal(BOT_URL)},
+    {
+      label: `TV: ${settings.get().tv?.name ?? 'none'}`,
+      submenu: [
+        {label: 'Find TVs…', click: () => void chooseTv()},
+        ...(settings.get().tv ? [{label: 'Stop using this TV', click: () => setTv(null)}] : []),
+      ],
+    },
     {type: 'separator'},
     {
       label: 'Start at login',
@@ -199,7 +218,54 @@ async function startServices() {
     refresh()
     return
   }
+  // The router is asked to forward qBittorrent's port, so that peers can
+  // connect in as well as out, and more of them are found.
+  qbittorrent.setPreferences({upnp: true}).catch((error) => log(`could not turn on UPnP: ${error.message}`))
   worker.start()
+}
+
+/**
+ * Looks for televisions and lets the user pick one. The first search on
+ * macOS 15 and later makes the system ask for the Local Network privilege,
+ * and may come back empty while it asks; the message says to try again.
+ */
+async function chooseTv() {
+  let found: Awaited<ReturnType<typeof findRenderers>> = []
+  try {
+    found = await findRenderers()
+  } catch (error) {
+    log(`TV search failed: ${(error as Error).message}`)
+  }
+  log(`TV search: ${found.map((tv) => `${tv.name} at ${tv.location}`).join(', ') || 'nothing'}`)
+
+  if (found.length === 0) {
+    await dialog.showMessageBox({
+      type: 'info',
+      buttons: ['OK'],
+      message: 'No TV found',
+      detail:
+        'Make sure the TV is on and on the same network as this Mac. If macOS asked about finding devices on ' +
+        'your local network, allow it, then choose “Find TVs…” again.',
+    })
+    return
+  }
+
+  const {response} = await dialog.showMessageBox({
+    type: 'question',
+    buttons: [...found.map((tv) => tv.name), 'Cancel'],
+    cancelId: found.length,
+    message: 'Which TV should films play on?',
+    detail: 'Then “Watch on TV” for a download plays it there from this Mac, even before it has finished.',
+  })
+  if (response < found.length) setTv(found[response])
+}
+
+function setTv(tv: Settings['tv']) {
+  settings.set({tv})
+  log(tv ? `TV is now ${tv.name} at ${tv.location}` : 'no TV')
+  refresh()
+  // The worker reads the television from its environment.
+  if (qbtState.status === 'running') worker.restart()
 }
 
 /** New downloads go to the new folder; the ones already there stay where they are. */
@@ -276,6 +342,7 @@ async function runSmokeTest() {
   } catch (error) {
     return fail((error as Error).message)
   }
+  streamPort = await freePort()
   worker.start()
   const waitForWorker = setInterval(() => {
     if (identity.mode === 'starting') return
@@ -318,6 +385,7 @@ if (!smokeTest && !app.requestSingleInstanceLock()) {
         .catch(() => undefined)
     })
 
+    streamPort = await freePort()
     await startServices()
     void checkForUpdate()
     setInterval(() => void checkForUpdate(), 12 * 60 * 60 * 1000)

@@ -10,6 +10,7 @@
 const {execFileSync} = require('child_process')
 const fs = require('fs')
 const path = require('path')
+const {setUuid} = require('./macho-uuid')
 
 exports.default = async function afterPack({appOutDir, packager}) {
   const source = path.join(__dirname, '..', 'resources', 'qbittorrent-nox.app')
@@ -18,6 +19,19 @@ exports.default = async function afterPack({appOutDir, packager}) {
   }
   const app = path.join(appOutDir, `${packager.appInfo.productFilename}.app`)
   execFileSync('ditto', [source, path.join(app, 'Contents', 'Resources', 'qbittorrent-nox.app')], {stdio: 'inherit'})
+
+  // Before the signature, which covers the executables' bytes.
+  const appId = packager.appInfo.id || packager.config.appId
+  const executables = [path.join('Contents', 'MacOS', packager.appInfo.productFilename)]
+  const frameworks = path.join(app, 'Contents', 'Frameworks')
+  for (const helper of fs.readdirSync(frameworks).filter((name) => name.endsWith('.app'))) {
+    const macos = path.join('Contents', 'Frameworks', helper, 'Contents', 'MacOS')
+    for (const binary of fs.readdirSync(path.join(app, macos))) executables.push(path.join(macos, binary))
+  }
+  for (const executable of executables) {
+    const [uuid] = setUuid(path.join(app, executable), `${appId}/${executable}`)
+    console.log(`  • ${executable}: UUID ${uuid}`)
+  }
 
   execFileSync('xattr', ['-cr', app], {stdio: 'inherit'})
   execFileSync('codesign', ['--force', '--deep', '--sign', '-', app], {stdio: 'inherit'})
