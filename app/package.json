@@ -1,7 +1,7 @@
 {
   "name": "feditracker",
   "productName": "feditracker",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "feditracker worker for macOS: downloads what you pick in the Telegram bot",
   "author": "fedifazzy",
   "license": "ISC",
