@@ -195,3 +195,17 @@ describe('StreamServer.waitForRequest', () => {
     vi.useRealTimers()
   })
 })
+
+describe('StreamServer.isPlaying', () => {
+  // The macOS app updates itself only when nothing is lost by a restart.
+  it('counts as playing while a player asks, and for a while after', async () => {
+    const {port} = await serve(PIECES)
+    const server = servers[servers.length - 1]
+    expect(server.isPlaying()).toBe(false)
+
+    await get(port)
+
+    expect(server.isPlaying()).toBe(true)
+    expect(server.isPlaying(Date.now() + 121_000)).toBe(false)
+  })
+})

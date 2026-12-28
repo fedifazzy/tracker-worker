@@ -203,6 +203,32 @@ jobs:
           echo "::notice title=Sizes::$sizes"
           echo "### Sizes: $sizes" >> "$GITHUB_STEP_SUMMARY"
 
+      # An update on a real Mac, done the way the app does it for its people:
+      # the app in ~/Applications puts this build in its own place and quits,
+      # and the build it opens has to start. A broken updater would leave every
+      # Mac on the version that has it, with only the line in Terminal to help.
+      - name: Update an installed app to this build
+        working-directory: app
+        run: |
+          exec > >(tee -a "$RUNNER_TEMP/update-test.log") 2>&1
+          version=$(node -p "require('./package.json').version")
+          support="$HOME/Library/Application Support/feditracker"
+          installed="$HOME/Applications/feditracker.app"
+          mkdir -p "$HOME/Applications"
+          rm -rf "$installed" "$installed.old" "$installed.failed"
+          ditto "$RUNNER_TEMP/try/feditracker.app" "$installed"
+          "$installed/Contents/MacOS/feditracker" --update-smoke-test "$PWD/release/feditracker-arm64.zip"
+          for i in $(seq 1 90); do
+            [ -f "$support/updates/started-$version" ] && [ ! -e "$installed.old" ] && break
+            sleep 1
+          done
+          tail -n 25 "$HOME/Library/Logs/feditracker/app.log" || true
+          [ -f "$support/updates/started-$version" ] || { echo "::error title=Update::the new version never said it started"; exit 1; }
+          [ ! -e "$support/updates/unusable-$version" ] || { echo "::error title=Update::the old version was put back"; exit 1; }
+          [ ! -e "$installed.old" ] || { echo "::error title=Update::the old version was not cleared up"; exit 1; }
+          codesign --verify --deep --strict "$installed"
+          echo "::notice title=Update::the installed app put this build in its place and started it"
+
       - uses: actions/upload-artifact@v7
         with:
           name: feditracker-arm64-${{ matrix.runner }}

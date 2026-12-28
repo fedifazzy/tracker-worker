@@ -7,7 +7,7 @@
 /** What the worker tells the app. */
 export type ToApp =
   | {type: 'identity'; mode: 'key' | 'legacy' | 'unpaired'; workerId: string | null; ownerName: string | null; link: string | null}
-  | {type: 'activity'; downloading: number}
+  | {type: 'activity'; downloading: number; playing: boolean}
 
 /** What the app asks of the worker. */
 export type FromApp = {type: 'poll-now'} | {type: 'disconnect'}

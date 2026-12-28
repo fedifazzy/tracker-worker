@@ -37,6 +37,10 @@ export class MainWindow {
 
   constructor(private readonly options: Options) {}
 
+  get isOpen(): boolean {
+    return this.window !== null
+  }
+
   private get url(): string {
     return `${this.options.origin}/app/?client=mac`
   }

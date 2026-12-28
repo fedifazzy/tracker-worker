@@ -14,7 +14,7 @@ type Options = {
   env: () => Record<string, string>
   log: (line: string) => void
   onIdentity: (identity: WorkerIdentity) => void
-  onActivity: (downloading: number) => void
+  onActivity: (downloading: number, playing: boolean) => void
 }
 
 /** Waits before starting a worker that died again, so a crash does not become a loop. */
@@ -43,7 +43,7 @@ export class WorkerProcess {
     child.stderr?.on('data', (chunk: Buffer) => log(`worker: ${chunk.toString().trimEnd()}`))
     child.on('message', (message: {type?: string} & Record<string, unknown>) => {
       if (message?.type === 'identity') onIdentity(message as unknown as WorkerIdentity)
-      if (message?.type === 'activity') onActivity(Number(message.downloading) || 0)
+      if (message?.type === 'activity') onActivity(Number(message.downloading) || 0, message.playing === true)
     })
     child.on('exit', (code) => {
       this.child = null

@@ -35,10 +35,16 @@ type Range = {start: number; end: number}
 /** Set when the client hangs up, which it does on every seek. */
 type Cancelled = {value: boolean}
 
+/** A player asks again every few seconds while it plays, and pauses between asking. */
+const PLAYING_WINDOW_MS = 120_000
+
 export class StreamServer {
   private server?: http.Server
   /** Who is waiting for a player to ask for a file, by hash and file index. */
   private readonly waiting = new Map<string, Array<() => void>>()
+  /** Requests being answered, and when the last one was. */
+  private open = 0
+  private lastServedAt = 0
 
   constructor(private readonly source: PieceSource) {}
 
@@ -82,6 +88,14 @@ export class StreamServer {
     return new Promise((resolve) => (this.server ? this.server.close(() => resolve()) : resolve()))
   }
 
+  /**
+   * Whether something is playing from here: a request is being answered, or
+   * one was a moment ago. The macOS app does not restart to update while it is.
+   */
+  isPlaying(now = Date.now()): boolean {
+    return this.open > 0 || (this.lastServedAt > 0 && now - this.lastServedAt < PLAYING_WINDOW_MS)
+  }
+
   /** The path a player should be pointed at. Host is the caller's business. */
   pathFor(hash: string, fileIndex: number, filename?: string): string {
     const tail = filename ? `/${encodeURIComponent(filename)}` : ''
@@ -101,6 +115,13 @@ export class StreamServer {
       res.end()
       return
     }
+
+    this.open++
+    this.lastServedAt = Date.now()
+    res.on('close', () => {
+      this.open--
+      this.lastServedAt = Date.now()
+    })
 
     const key = `${target.hash}/${target.fileIndex}`
     const waiters = this.waiting.get(key)

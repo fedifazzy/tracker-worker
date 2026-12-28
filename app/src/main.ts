@@ -12,6 +12,7 @@ import {QBittorrent, QbtState} from './qbittorrent'
 import {Settings, SettingsStore} from './settings'
 import {AppWindow} from './window'
 import type {WindowState} from './window-state'
+import {UpdateState, Updater} from './updater'
 import {WorkerIdentity, WorkerProcess} from './worker-process'
 
 /**
@@ -23,7 +24,6 @@ const BOT_URL = 'https://t.me/feditracker_bot'
 /** The bot's server: the worker's API and the page of the main window. */
 const SERVER = new URL(process.env.TRACKER_API_URL || 'https://api.fedifazzy.download/worker').origin
 const INSTALL_LINE = 'curl -fsSL https://raw.githubusercontent.com/fedifazzy/tracker-worker/main/app/install.sh | sh'
-const RELEASES_URL = 'https://github.com/fedifazzy/tracker-worker/releases/latest'
 
 // Everything of ours in one folder, Chromium's files included.
 app.setPath('userData', path.join(app.getPath('appData'), 'feditracker'))
@@ -31,6 +31,10 @@ app.setPath('userData', path.join(app.getPath('appData'), 'feditracker'))
 app.commandLine.appendSwitch('lang', 'en-US')
 
 const smokeTest = process.argv.includes('--smoke-test')
+/** CI on a Mac: the app updates itself to the zip it is given, as if that were the latest release. */
+const updateSmokeTest = process.argv.indexOf('--update-smoke-test')
+/** Left by that test for the version it opens, which then only says it started. */
+const UPDATE_SMOKE_FLAG = 'update-smoke-test'
 const stateDir = app.getPath('userData')
 const logFile = path.join(app.getPath('logs'), 'app.log')
 const settings = new SettingsStore(path.join(stateDir, 'settings.json'), {
@@ -68,7 +72,8 @@ let pairedKey: string | null = null
 let qr: string | null = null
 let downloading = 0
 let sleepBlocker: number | null = null
-let newVersion: string | null = null
+let playing = false
+let updateState: UpdateState = {status: 'idle'}
 let tray: Tray | null = null
 
 const qbittorrent = new QBittorrent({
@@ -109,8 +114,59 @@ const worker = new WorkerProcess({
   }),
   log,
   onIdentity: (next) => void onIdentity(next),
-  onActivity: (count) => onActivity(count),
+  onActivity: (count, isPlaying) => onActivity(count, isPlaying),
 })
+
+/** The app's bundle: the executable is in feditracker.app/Contents/MacOS. */
+const bundlePath = path.resolve(app.getPath('exe'), '..', '..', '..')
+
+const updater = new Updater({
+  currentVersion: app.getVersion(),
+  bundlePath,
+  workDir: path.join(stateDir, 'updates'),
+  systemVersion: process.getSystemVersion(),
+  log,
+  onState: (state) => {
+    updateState = state
+    log(`update: ${JSON.stringify(state)}`)
+    refresh()
+  },
+})
+
+/** Every six hours, as GitHub allows a Mac sixty questions an hour. */
+const UPDATE_CHECK_MS = 6 * 60 * 60 * 1000
+/** A ready update goes in once nothing has been going on for this many checks a minute apart. */
+const IDLE_CHECKS = 2
+let idleChecks = 0
+
+/**
+ * Installs a ready update when a restart costs nothing: nothing coming in,
+ * nothing playing on the television, and no window open.
+ */
+function installWhenIdle() {
+  if (updateState.status !== 'ready') return
+  const idle = downloading === 0 && !playing && !mainWindow.isOpen
+  idleChecks = idle ? idleChecks + 1 : 0
+  if (idleChecks >= IDLE_CHECKS) updater.install(() => app.quit())
+}
+
+/** "Restart to update" in the menu, which asks first if something would be cut short. */
+async function restartToUpdate() {
+  if (downloading > 0 || playing) {
+    const {response} = await dialog.showMessageBox({
+      type: 'question',
+      buttons: ['Restart', 'Later'],
+      defaultId: 0,
+      cancelId: 1,
+      message: 'Restart feditracker to update it?',
+      detail:
+        'Downloads carry on where they stopped once it is back, in a few seconds. A film playing on the TV ' +
+        'stops. Otherwise the update goes in by itself once nothing is going on.',
+    })
+    if (response !== 0) return
+  }
+  updater.install(() => app.quit())
+}
 
 const appWindow = new AppWindow({
   html: path.join(__dirname, '..', 'assets', 'window.html'),
@@ -175,7 +231,8 @@ async function onIdentity(next: WorkerIdentity) {
 }
 
 /** Keeps the Mac from going to sleep on its own while something is coming in. */
-function onActivity(count: number) {
+function onActivity(count: number, isPlaying: boolean) {
+  playing = isPlaying
   if (count === downloading) return
   downloading = count
   if (count > 0 && sleepBlocker === null) sleepBlocker = powerSaveBlocker.start('prevent-app-suspension')
@@ -223,7 +280,22 @@ function refresh() {
     {label: statusLine(), enabled: false},
   ]
   if (downloading > 0) items.push({label: `Downloading: ${downloading}`, enabled: false})
-  if (newVersion) items.push({label: `Version ${newVersion} is available…`, click: () => void offerUpdate()})
+  switch (updateState.status) {
+    case 'downloading':
+      items.push({label: `Downloading version ${updateState.version}…`, enabled: false})
+      break
+    case 'ready':
+      items.push({label: `Restart to update to ${updateState.version}`, click: () => void restartToUpdate()})
+      break
+    case 'installing':
+      items.push({label: `Updating to ${updateState.version}…`, enabled: false})
+      break
+    case 'manual': {
+      const {version} = updateState
+      items.push({label: `Version ${version} is available…`, click: () => void offerUpdate(version)})
+      break
+    }
+  }
   items.push(
     {type: 'separator'},
     paired
@@ -345,27 +417,16 @@ async function confirmDisconnect() {
   if (response === 0) worker.send({type: 'disconnect'})
 }
 
-/** A newer release, if there is one: GitHub redirects the latest one to its tag. */
-async function checkForUpdate() {
-  try {
-    const response = await fetch(RELEASES_URL, {redirect: 'manual'})
-    const tag = /\/releases\/tag\/app-v([\w.-]+)$/.exec(response.headers.get('location') ?? '')?.[1]
-    if (tag && tag !== app.getVersion()) {
-      newVersion = tag
-      refresh()
-    }
-  } catch (error) {
-    log(`update check failed: ${(error as Error).message}`)
-  }
-}
-
-/** Installed the same way as the first time: the line goes to the clipboard. */
-async function offerUpdate() {
+/**
+ * When the app could not update itself, it is installed the same way as the
+ * first time: the line goes to the clipboard.
+ */
+async function offerUpdate(version: string) {
   clipboard.writeText(INSTALL_LINE)
   await dialog.showMessageBox({
     type: 'info',
     buttons: ['OK'],
-    message: `Version ${newVersion} is out`,
+    message: `Version ${version} is out`,
     detail:
       'It installs with the same line in Terminal as the first time, and the line is already copied: ' +
       'open Terminal, paste it and press Return. Your downloads stay where they are.',
@@ -405,7 +466,26 @@ async function runSmokeTest() {
   }, 500)
 }
 
-if (!smokeTest && !app.requestSingleInstanceLock()) {
+/**
+ * Run by CI on a real Mac with the app copied to ~/Applications: it puts the
+ * zip in its own place the way an update does and quits, and the version it
+ * opens writes that it started and quits too.
+ */
+async function runUpdateSmokeTest(zip: string) {
+  try {
+    await updater.useZip(zip, app.getVersion())
+    updater.install(() => {
+      fs.writeFileSync(path.join(stateDir, UPDATE_SMOKE_FLAG), '')
+      app.quit()
+    })
+    if (updater.current.status !== 'installing') throw new Error(JSON.stringify(updater.current))
+  } catch (error) {
+    log(`SMOKE UPDATE FAIL: ${(error as Error).message}`)
+    app.exit(1)
+  }
+}
+
+if (!smokeTest && updateSmokeTest < 0 && !app.requestSingleInstanceLock()) {
   // A second copy would start a second qBittorrent on the same profile.
   app.quit()
 } else {
@@ -416,6 +496,16 @@ if (!smokeTest && !app.requestSingleInstanceLock()) {
   app.whenReady().then(async () => {
     log(`feditracker ${app.getVersion()} starting`)
     if (smokeTest) return runSmokeTest()
+    if (updateSmokeTest >= 0) return runUpdateSmokeTest(process.argv[updateSmokeTest + 1])
+
+    // Tells an update that it worked, before anything else can go wrong.
+    updater.started()
+    const smokeFlag = path.join(stateDir, UPDATE_SMOKE_FLAG)
+    if (fs.existsSync(smokeFlag)) {
+      fs.rmSync(smokeFlag)
+      log('SMOKE UPDATE OK: the new version started')
+      return app.exit(0)
+    }
 
     // A menu bar app: no Dock icon and no window to keep it alive.
     app.dock?.hide()
@@ -438,8 +528,9 @@ if (!smokeTest && !app.requestSingleInstanceLock()) {
 
     streamPort = await freePort()
     await startServices()
-    void checkForUpdate()
-    setInterval(() => void checkForUpdate(), 12 * 60 * 60 * 1000)
+    void updater.check()
+    setInterval(() => void updater.check(), UPDATE_CHECK_MS)
+    setInterval(installWhenIdle, 60_000)
   })
 
   let stopped = false
