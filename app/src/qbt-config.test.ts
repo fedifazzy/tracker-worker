@@ -1,6 +1,6 @@
 import crypto from 'crypto'
 import {describe, expect, it} from 'vitest'
-import {appSettings, passwordHash, sessionCookie, setIniValues} from './qbt-config'
+import {announcedPort, appSettings, passwordHash, sessionCookie, setIniValues} from './qbt-config'
 
 describe('passwordHash', () => {
   // qBittorrent checks a login against this, so it has to be its own format.
@@ -64,16 +64,63 @@ describe('setIniValues', () => {
   })
 })
 
+describe('setIniValues taking keys out', () => {
+  it('drops a key given as null and leaves an emptied section alone', () => {
+    expect(setIniValues('[Preferences]\nGeneral\\Locale=en\nWebUI\\Port=8080\n', {Preferences: {'WebUI\\Port': null}})).toBe(
+      '[Preferences]\nGeneral\\Locale=en\n'
+    )
+    expect(setIniValues('[Meta]\nMigrationVersion=12\n', {Preferences: {'WebUI\\Port': null}})).toBe(
+      '[Meta]\nMigrationVersion=12\n'
+    )
+  })
+})
+
 describe('appSettings', () => {
   // On a Mac any program can reach localhost; none of the checks the Docker
   // image turns off may be off here.
   it('keeps the web interface on localhost and behind its checks', () => {
-    const {Preferences} = appSettings({port: 5000, passwordHash: '@ByteArray(a:b)', downloads: '/d'})
-    expect(Preferences['WebUI\\Address']).toBe('127.0.0.1')
-    expect(Preferences['WebUI\\LocalHostAuth']).toBe('true')
-    expect(Preferences['WebUI\\CSRFProtection']).toBe('true')
-    expect(Preferences['WebUI\\HostHeaderValidation']).toBe('true')
-    expect(Preferences['WebUI\\Password_PBKDF2']).toBe('"@ByteArray(a:b)"')
+    const {WebUI} = appSettings({port: 5000, passwordHash: '@ByteArray(a:b)', downloads: '/d'})
+    expect(WebUI.Address).toBe('127.0.0.1')
+    expect(WebUI.LocalHostAuth).toBe('true')
+    expect(WebUI.CSRFProtection).toBe('true')
+    expect(WebUI.HostHeaderValidation).toBe('true')
+    expect(WebUI.Password_PBKDF2).toBe('"@ByteArray(a:b)"')
+  })
+
+  // A profile qBittorrent 5 has opened once: it moved the web interface to
+  // [WebUI] then and reads it from nowhere else, while the old keys the app
+  // went on writing to [Preferences] sat there unread. The port of the first
+  // start stayed, and the app looked for qBittorrent on a new one.
+  it('sets the port where qBittorrent 5 reads it, on a profile it has opened before', () => {
+    const opened = [
+      '[Meta]',
+      'MigrationVersion=12',
+      '',
+      '[Preferences]',
+      'General\\Locale=en',
+      'WebUI\\Port=54920',
+      'WebUI\\Address=127.0.0.1',
+      '',
+      '[WebUI]',
+      'Address=127.0.0.1',
+      'Port=61166',
+      'Username=feditracker',
+      '',
+    ].join('\n')
+
+    const result = setIniValues(opened, appSettings({port: 50123, passwordHash: '@ByteArray(a:b)', downloads: '/d'}))
+
+    expect(result).toContain('[WebUI]\nAddress=127.0.0.1\nPort=50123\n')
+    expect(result).not.toContain('61166')
+    expect(result).not.toMatch(/WebUI\\(Port|Address)=/)
+    expect(result).toContain('General\\Locale=en')
+  })
+})
+
+describe('announcedPort', () => {
+  it('reads the port qBittorrent says its web interface is on', () => {
+    expect(announcedPort('******** Information ********\nTo control qBittorrent, access the WebUI at: http://127.0.0.1:61166\n')).toBe(61166)
+    expect(announcedPort('WebUI will be started shortly after internal preparations. Please wait...')).toBeNull()
   })
 })
 

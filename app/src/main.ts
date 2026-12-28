@@ -443,11 +443,20 @@ async function runSmokeTest() {
     worker.stop()
     void qbittorrent.stop().finally(() => app.exit(1))
   }
-  const timer = setTimeout(() => fail('timed out'), 120_000)
+  const timer = setTimeout(() => fail('timed out'), 180_000)
   try {
-    const version = await qbittorrent.start()
-    const prefs = await (await qbittorrent.api('/app/preferences')).json()
-    log(`SMOKE: qBittorrent ${version}, web interface on ${prefs.web_ui_address}:${prefs.web_ui_port}`)
+    // Twice: a profile qBittorrent has opened once reads its settings in a
+    // way a new one does not, and up to 0.4.1 every start after the first
+    // looked for qBittorrent on the wrong port.
+    for (const start of ['first', 'second']) {
+      const version = await qbittorrent.start()
+      const prefs = await (await qbittorrent.api('/app/preferences')).json()
+      log(`SMOKE: ${start} start, qBittorrent ${version}, web interface on ${prefs.web_ui_address}:${prefs.web_ui_port}`)
+      if (prefs.web_ui_port !== qbittorrent.configuredPort) {
+        throw new Error(`the ${start} start is on ${prefs.web_ui_port}, not on ${qbittorrent.configuredPort} as set`)
+      }
+      if (start === 'first') await qbittorrent.stop()
+    }
   } catch (error) {
     return fail((error as Error).message)
   }

@@ -3,7 +3,7 @@ import crypto from 'crypto'
 import fs from 'fs'
 import net from 'net'
 import path from 'path'
-import {appSettings, passwordHash, sessionCookie, setIniValues} from './qbt-config'
+import {announcedPort, appSettings, passwordHash, sessionCookie, setIniValues} from './qbt-config'
 
 export type QbtState =
   | {status: 'starting'}
@@ -61,6 +61,8 @@ export class QBittorrent {
   private stopping = false
   private cookie = ''
   port = 0
+  /** The port the settings gave this start; `port` is where qBittorrent actually is. */
+  configuredPort = 0
   password = ''
 
   constructor(private readonly options: Options) {}
@@ -77,6 +79,7 @@ export class QBittorrent {
 
     await this.stopLeftover()
     this.port = await freePort()
+    this.configuredPort = this.port
     this.password = this.loadPassword()
     fs.mkdirSync(downloads, {recursive: true})
     this.writeSettings()
@@ -90,10 +93,22 @@ export class QBittorrent {
     this.child = child
     fs.writeFileSync(this.pidFile, String(child.pid))
 
-    child.stdout?.on('data', (chunk: Buffer) => log(`qbittorrent: ${chunk.toString().trimEnd()}`))
+    child.stdout?.on('data', (chunk: Buffer) => {
+      const output = chunk.toString()
+      log(`qbittorrent: ${output.trimEnd()}`)
+      // What it says is where it is. Up to 0.4.1 the port in the settings
+      // counted only once, and the app looked for qBittorrent on another.
+      const port = announcedPort(output)
+      if (port && port !== this.port) {
+        log(`qBittorrent's web interface is on ${port}, not on ${this.port} as set; using ${port}`)
+        this.port = port
+      }
+    })
     child.stderr?.on('data', (chunk: Buffer) => log(`qbittorrent: ${chunk.toString().trimEnd()}`))
     child.on('exit', (code, signal) => {
       log(`qbittorrent exited: code ${code}, signal ${signal}`)
+      // One that was stopped for a restart may say so after the next one started.
+      if (this.child !== child) return
       this.child = null
       fs.rmSync(this.pidFile, {force: true})
       if (!this.stopping) onState({status: 'failed', reason: `it stopped (${signal ?? `code ${code}`})`})
@@ -223,10 +238,12 @@ export class QBittorrent {
         if (response.ok) return (await response.text()).trim()
         lastError = `HTTP ${response.status}`
       } catch (error) {
-        lastError = (error as Error).message
+        // fetch says only "fetch failed"; the reason is in its cause.
+        const cause = (error as Error & {cause?: {code?: string; message?: string}}).cause
+        lastError = cause?.code ?? cause?.message ?? (error as Error).message
       }
       await sleep(500)
     }
-    throw new Error(`qBittorrent did not answer in ${START_TIMEOUT_MS / 1000}s: ${lastError}`)
+    throw new Error(`qBittorrent did not answer on port ${this.port} in ${START_TIMEOUT_MS / 1000}s: ${lastError}`)
   }
 }
