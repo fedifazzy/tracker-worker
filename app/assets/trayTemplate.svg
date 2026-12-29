@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">
+  <!-- The menu bar icon: the same f, in black on transparent, which macOS
+       draws in the colour of the menu bar. A file named *Template is taken
+       for such an image. -->
+  <g transform="translate(14.3 16.7) scale(0.048)" fill="none" stroke="#000" stroke-width="76" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M 0 135 V -136 A 114 114 0 0 1 114 -250 H 174"/>
+    <path d="M -114 -70 H 126"/>
+    <path d="M -104 120 L 104 120 L 0 250 Z" fill="#000" stroke-width="17"/>
+  </g>
+</svg>
